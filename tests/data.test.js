@@ -88,7 +88,7 @@ test("unmarkedStudents finds the students in an unmarked AM roll", async () => {
   mockFetch({
     GetAllUnmarkedRolls: () => ({ d: { total: 2, data: [
       { id: "7151020260045", start: msDate(am) },                           // started
-      { id: "7151020260430", s: new Date(2026, 9, 15, 12, 30).toISOString() }, // not started yet: checked too
+      { id: "7151020260430", s: new Date(2026, 9, 15, 12, 30).toISOString() }, // not started yet: left out
       { id: "7141020260045", s: new Date(2026, 9, 14, 8, 45).toISOString() },  // yesterday: left out
     ] } }),
     GetRollPackage: (b) => ({ d: { success: true, data: { start: (b.instanceId.endsWith("0430") ? pm : am).toISOString(), rollData: [
@@ -99,8 +99,8 @@ test("unmarkedStudents finds the students in an unmarked AM roll", async () => {
   });
   const r = await A.unmarkedStudents(now);
   assert.deepEqual([...r.am].sort(), [11, 12]);
-  assert.deepEqual([...r.pm].sort(), [11, 12]);
-  assert.deepEqual([r.rolls, r.opened, r.failed], [2, 2, 0]);
+  assert.deepEqual([...r.pm], []);
+  assert.deepEqual([r.rolls, r.opened, r.failed], [1, 1, 0]);
 });
 
 test("unmarkedStudents counts a roll that Compass can't open", async () => {
@@ -206,21 +206,37 @@ test("schoolCodeList gives the school's codes, with the group from STATUSES or n
   assert.equal(r.byCode[0].name, "Not Present Unexplained");
 });
 
-test("load shows today's AM as Not marked before any roll is marked", async () => {
+// Compass lists a roll only once it has started. With the opt-in setting, the widgets open
+// each class's first roll before school, so every expected student shows as Not marked.
+async function loadBeforeSchool(early) {
   const now = new Date(2026, 9, 13, 8, 0); // Tuesday, before the AM roll starts
   const am = new Date(2026, 9, 13, 8, 45), pm = new Date(2026, 9, 13, 12, 30);
+  chrome.storage.local.set({ [A.EARLY_KEY]: early });
+  const P = globalThis.CompassPeriods, compass = P.compass;
+  P.compass = async () => [{ name: "AM", start: am, finish: pm }, { name: "PM", start: pm, finish: new Date(2026, 9, 13, 15, 0) }];
   mockFetch({
     GetUserIdsBySearchApiQuery: () => ({ d: { success: true, data: [1, 2] } }),
     "/graphql/": (b) => (b.operationName === "GetExtendedStatuses" ? { data: { currentOrganisation: { extendedStatuses: [] } } }
       : { data: { currentOrganisation: { halfDaySummaryGridLinesByWeekStart: [
         line(1, "Year 1", { "2026/10/12": [480, 480] }), line(2, "Year 1", { "2026/10/12": [480, 480] }),
       ] } } }),
-    GetAllUnmarkedRolls: () => ({ d: { total: 1, data: [{ id: "r", s: am.toISOString() }] } }),
+    GetAllUnmarkedRolls: () => ({ d: { total: 0, data: [] } }),
+    GetSubjectsInAcademicGroup: () => ({ d: { data: [{ id: 1 }] } }),
+    GetStandardClassesOfSubject: () => ({ d: { data: [{ id: 7, start: "2026-01-01T00:00:00", finish: "2026-12-31T00:00:00" }] } }),
     GetRollPackage: () => ({ d: { success: true, data: { start: am.toISOString(), rollData: [1, 2].map((uid) => ({
       uid, userTimeLinePeriods: [{ name: "AM", start: am.toISOString(), finish: pm.toISOString() }],
     })) } } }),
   });
-  const r = await A.load(now);
+  try { return await A.load(now); } finally { P.compass = compass; chrome.storage.local.set({ [A.EARLY_KEY]: false }); }
+}
+
+test("load opens the AM class rolls before school when the setting is on", async () => {
+  const r = await loadBeforeSchool(true);
   assert.deepEqual([r.date, r.half], ["2026/10/13", "am"]);
   assert.equal(A.tally(r.students, r.date, r.half, r.notMarked).counts.unmarked, 2);
+});
+
+test("load keeps the last marked session before school when the setting is off", async () => {
+  const r = await loadBeforeSchool(false);
+  assert.equal(r.date, "2026/10/12");
 });

@@ -304,8 +304,12 @@ globalThis.CompassAttendance = (() => {
   // half is still unmarked (seen in the AM). Before a roll is marked, the grid has no record
   // at all for most students (only those with an attendance note). So the widget also asks
   // Compass for today's unmarked rolls (the same call as Attendance > Unmarked Rolls), opens
-  // each one, including the ones that haven't started yet (the same call as a class roll), and
-  // counts its not-marked students as "Not marked" for that half of the day.
+  // each one (the same call as a class roll), and counts its not-marked students as
+  // "Not marked" for that half of the day.
+  // Compass lists a roll only once it has started. Opt-in (EARLY_KEY): before the first period
+  // starts, open each class's first roll directly, so every expected student shows from the
+  // start of the day. That is one request for each class, so it is slower.
+  const EARLY_KEY = "attendanceEarlyRolls"; // true: open the first rolls before they start
   const pad2 = (n) => String(n).padStart(2, "0");
   const stamp = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T00:00:00`;
   const NOT_MARKED_ID = 470;
@@ -339,7 +343,7 @@ globalThis.CompassAttendance = (() => {
       if (!d.data.length || items.length >= (d.total ?? 0)) break;
     }
     const today = now.toDateString();
-    return items.filter((it) => { const s = parseWhen(it.s, it.start); return s && s.toDateString() === today; });
+    return items.filter((it) => { const s = parseWhen(it.s, it.start); return s && s.toDateString() === today && s <= now; });
   }
 
   // How one entry of a student's day timeline (in a class roll) reads: { id, name, code, notMarked }.
@@ -407,8 +411,8 @@ globalThis.CompassAttendance = (() => {
     return { opened: true, students: out };
   }
 
-  // { am: Set(user IDs), pm: Set(user IDs), rolls, opened, failed } for today. rolls: today's
-  // unmarked rolls; opened: the ones Compass gave; failed: requests that
+  // { am: Set(user IDs), pm: Set(user IDs), rolls, opened, failed } for today. rolls: the
+  // unmarked rolls that have started (or, before school with EARLY_KEY, the first rolls); opened: the ones Compass gave; failed: requests that
   // failed. The counts show in the chart, so a problem here is visible.
   // onProgress({ done, total, label }) runs as the rolls load.
   async function unmarkedStudents(now = new Date(), onProgress = null) {
@@ -422,7 +426,40 @@ globalThis.CompassAttendance = (() => {
       if (f.opened) result.opened++;
       for (const { uid, half } of f.students) result[half].add(uid);
     }
+    if (!rolls.length && await earlyRollsOn()) await addEarlyRolls(now, result, onProgress);
     return result;
+  }
+
+  const earlyRollsOn = () => new Promise((res) => {
+    try { chrome.storage.local.get(EARLY_KEY, (r) => res(!!r?.[EARLY_KEY])); } catch (_) { res(false); }
+  });
+
+  // Before the first period starts: opens each class's roll for that period and adds its
+  // not-marked students to `result`. Does nothing after the start, or without the period
+  // structure or the class list.
+  async function addEarlyRolls(now, result, onProgress) {
+    let first = null, aids = [];
+    try {
+      first = (await globalThis.CompassPeriods?.compass(now))?.[0];
+      if (!first || first.start <= now) return;
+      aids = await fetchClassIds(now);
+    } catch (_) { return; }
+    const step = (done, total) => onProgress?.({ done, total, label: "class rolls" });
+    step(0, aids.length);
+    const found = await inBatches(aids, async (aid) => {
+      for (const id of instanceIds(aid, first.start)) {
+        const r = await rollNotMarked(id, first.start.toISOString()).catch(() => null);
+        if (r?.opened) return r;
+      }
+      return null;
+    }, step);
+    for (const f of found) {
+      if (!f) continue;
+      result.rolls++;
+      result.opened++;
+      for (const { uid, half } of f.students) result[half].add(uid);
+    }
+    result.early = true;
   }
 
   // --- by period (opt-in, see SESSION_KEY) ----------------------------------------------
@@ -1023,7 +1060,7 @@ globalThis.CompassAttendance = (() => {
     return codes.map((c) => ({ ...c, group: CATEGORY_BY_STATUS_ID[c.id] || null }));
   }
 
-  return { USER_IDS_QUERY, GRID_QUERY, load, loadDay, loadInconsistencyRange, inconsistencies, loadMarkings, forgetMarkings, teacherText, offsiteSpans, explainedBy, summariseInconsistencies, INCONSISTENCY_PAGE, schoolCodeList, GROUP_BY_COLOUR, loadRoster, loadTrend, trendSessions, enrolment, enrolmentNote, summarise, tally, unmarkedStudents, instanceIds, SESSION_KEY, yearLevels, filterByYears, filterByUsers, CATEGORIES, CATEGORY_BY_STATUS_ID, STATUSES };
+  return { USER_IDS_QUERY, GRID_QUERY, EARLY_KEY, load, loadDay, loadInconsistencyRange, inconsistencies, loadMarkings, forgetMarkings, teacherText, offsiteSpans, explainedBy, summariseInconsistencies, INCONSISTENCY_PAGE, schoolCodeList, GROUP_BY_COLOUR, loadRoster, loadTrend, trendSessions, enrolment, enrolmentNote, summarise, tally, unmarkedStudents, instanceIds, SESSION_KEY, yearLevels, filterByYears, filterByUsers, CATEGORIES, CATEGORY_BY_STATUS_ID, STATUSES };
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.CompassAttendance;

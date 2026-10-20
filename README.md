@@ -27,11 +27,22 @@ The widget selects the session automatically:
 - On a school day, the widget shows the AM roll. When more than 100 students have a PM code, the widget shows the PM roll.
 - On other days, the widget shows the most recent session that has marked students.
 
-For today's session, the widget also checks today's unmarked rolls, including the rolls that haven't started yet. The students in those rolls count as **Not marked**, even when the Compass half-day grid already shows a code for them, or has no record for them yet.
-Before any roll is marked, Compass's half-day grid has a record only for the students with an attendance note. Because of the rolls, the widget still shows every expected student from the start of the day: the students with a note show with their code, and the other students show as **Not marked**.
+For today's session, the widget also checks the unmarked rolls that have started. The students in those rolls count as **Not marked**, even when the Compass half-day grid already shows a code for them, or has no record for them yet.
+Before a roll is marked, Compass's half-day grid has a record only for the students with an attendance note. Because of the rolls, the widget shows every expected student once the roll starts: the students with a note show with their code, and the other students show as **Not marked**.
 The widget opens each unmarked roll to find its students, so a day with many unmarked rolls takes a little longer to load.
 
 Students who don't come every day (for example, kindy) are counted only on their own days. On their other days Compass has no attendance record for them, so they aren't in the chart and they don't count as **Not marked**. This needs no setting.
+
+#### Before the AM roll starts (optional)
+
+Compass lists a roll in Unmarked Rolls only once it starts. So before school, the widgets show only the students with an attendance note.
+To show every expected student as **Not marked** from the start of the day:
+
+1. Click the **(i)** button on the Attendance widget.
+2. Under **Count attendance**, tick **Before the AM roll starts, show every expected student as Not marked**.
+
+Before the first period starts, the widget then opens each class's roll for that period (one request for each class), so it loads more slowly. It uses the class list from Schedule Builder and the period structure from Compass. If your Compass account can't see these, the widget works as without the setting.
+Attendance Today and the toolbar panel use the same setting. The setting is saved in this browser.
 
 #### Count by period (optional)
 
@@ -72,7 +83,7 @@ Click **Periods** or **On site** to change the graph. The browser keeps your cho
 
 Where the data comes from:
 
-- With an AM/PM period structure, the widget uses the Compass half-day grid (one request), and the students in unmarked rolls count as **Not marked**. Before school starts, the AM bar already shows every student in an AM roll (as **Not marked** until the roll is marked).
+- With an AM/PM period structure, the widget uses the Compass half-day grid (one request), and the students in unmarked rolls count as **Not marked**. With **Before the AM roll starts** turned on (see the Attendance widget), the AM bar shows every expected student as **Not marked** before school starts.
 - With more periods, the widget opens the class roll of every class for each period that has started, so it loads more slowly.
   A circle with a count shows the progress. Rolls that are fully marked are kept until you reload the page, so a refresh opens only the rolls that can still change.
   This uses the class list from Schedule Builder. If your Compass account can't see it, the widget shows an error.

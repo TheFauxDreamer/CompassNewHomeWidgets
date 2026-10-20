@@ -45,7 +45,7 @@ globalThis.CompassAttendanceUI = (() => {
   const { CSS, ICONS } = globalThis.CompassTheme;
 
   function mountSnapshot(host, { mode = "panel", onClose, preview = false } = {}) {
-    const { load, tally, yearLevels, filterByYears, filterByUsers, enrolment, enrolmentNote, CATEGORIES, SESSION_KEY } = globalThis.CompassAttendance;
+    const { load, tally, yearLevels, filterByYears, filterByUsers, enrolment, enrolmentNote, CATEGORIES, SESSION_KEY, EARLY_KEY } = globalThis.CompassAttendance;
     const G = globalThis.CompassGroups;
     const root = host.shadowRoot || host.attachShadow({ mode: "open" });
     root.innerHTML = `
@@ -94,6 +94,14 @@ globalThis.CompassAttendanceUI = (() => {
         label.append(radio, document.createTextNode(" " + text));
         infoPanel.append(label);
       }
+      // Opt-in: open the first class rolls before they start (data.js, EARLY_KEY).
+      const early = document.createElement("label");
+      early.className = "mode";
+      const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: earlyRolls });
+      box.onchange = () => setEarly(box.checked, true);
+      early.append(box, document.createTextNode(" Before the AM roll starts, show every expected student as Not marked. " +
+        "Compass lists a roll only once it starts, so this opens each class's roll, and loads more slowly. Attendance Today uses this too."));
+      infoPanel.append(early);
       const intro = document.createElement("p");
       intro.className = "intro";
       intro.textContent = schoolCodes
@@ -156,6 +164,7 @@ globalThis.CompassAttendanceUI = (() => {
 
     let data = null;       // { date, half, students } from Compass; half "period" also has periodName and rolls
     let sessionMode = "halfday";  // "halfday" | "period" (SESSION_KEY)
+    let earlyRolls = false;       // EARLY_KEY
     let allYears = [];
     let selected = null;   // array of year names; null = all year groups; or a group selection (groups.js)
     let view = "groups";   // "groups" | "codes"
@@ -179,6 +188,9 @@ globalThis.CompassAttendanceUI = (() => {
         if (!host.isConnected) { chrome.storage.onChanged.removeListener(onChanged); return; }
         if (area === "local" && SESSION_KEY in changes && (changes[SESSION_KEY].newValue || "halfday") !== sessionMode) {
           setMode(changes[SESSION_KEY].newValue || "halfday", false);
+        }
+        if (area === "local" && EARLY_KEY in changes && !!changes[EARLY_KEY].newValue !== earlyRolls) {
+          setEarly(!!changes[EARLY_KEY].newValue, false);
         }
         if (area === "local" && VIEW_KEY in changes) {
           const v = changes[VIEW_KEY].newValue || "groups";
@@ -290,6 +302,12 @@ globalThis.CompassAttendanceUI = (() => {
     function setMode(m, save) {
       sessionMode = m === "period" ? "period" : "halfday";
       if (save) { try { chrome.storage.local.set({ [SESSION_KEY]: sessionMode }); } catch (_) {} }
+      if (!preview) refresh();
+    }
+
+    function setEarly(on, save) {
+      earlyRolls = on;
+      if (save) { try { chrome.storage.local.set({ [EARLY_KEY]: on }); } catch (_) {} }
       if (!preview) refresh();
     }
 
@@ -491,10 +509,11 @@ globalThis.CompassAttendanceUI = (() => {
       progress = null;
       if (!quiet || !data) renderSkeleton("Loading…", false, true);
       try {
-        const savedMode = await new Promise((res) => {
-          try { chrome.storage.local.get(SESSION_KEY, (r) => res(r?.[SESSION_KEY])); } catch (_) { res(null); }
+        const savedSettings = await new Promise((res) => {
+          try { chrome.storage.local.get([SESSION_KEY, EARLY_KEY], (r) => res(r || {})); } catch (_) { res({}); }
         });
-        sessionMode = savedMode === "period" ? "period" : "halfday";
+        sessionMode = savedSettings[SESSION_KEY] === "period" ? "period" : "halfday";
+        earlyRolls = !!savedSettings[EARLY_KEY];
         const [result, saved] = await Promise.all([load(new Date(), { mode: sessionMode, onProgress: showProgress }), loadSaved()]);
         if (!result) { data = null; renderSkeleton("No marked roll sessions found for this week or last week."); return; }
         data = result;
