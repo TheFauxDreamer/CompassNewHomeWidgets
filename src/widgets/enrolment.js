@@ -1,4 +1,4 @@
-// "Enrolment" widget: how many students are enrolled, by faction (Compass house), by class
+// "Student Numbers" widget: how many students are enrolled, by faction (Compass house), by class
 // (Compass form group) or by year group. "By faction" splits each year group or class into its
 // factions. Each faction has its own colour. Counts only: the card never shows a student's name.
 // Data: CompassAttendance.loadRoster (src/widgets/attendance/data.js), the same half-day grid
@@ -93,7 +93,7 @@ globalThis.CompassEnrolmentUI = (() => {
       <style>${CSS}${globalThis.CompassYears.CSS}${CSS_EXTRA}</style>
       <div class="wrap widget">
         <header>
-          <h1>Enrolment</h1>
+          <h1>Student Numbers</h1>
           ${preview ? "" : `<button id="refresh" title="Refresh now">${ICONS.refresh}</button>`}
         </header>
         <div class="yrow" id="yrow">

@@ -6,7 +6,8 @@
 // term at once. The widget's cells only contain day numbers, so each cell's date
 // is worked out from the "Term 3 - 2026" / "Jul - Sep" labels and then checked
 // against every day number in the grid before any dots are added. Hovering a day
-// shows a popout listing its events, each with its coloured dot.
+// shows a popout listing its events, each with its coloured dot. Today's events are
+// also listed at the bottom of the widget, above the calendars chip.
 (() => {
   const path = location.pathname.toLowerCase();
   if (!(path === "/" || path === "/default.aspx") || window.__compassCalendarDots) return;
@@ -331,6 +332,13 @@
     .ypanel { padding: 8px 12px; box-sizing: border-box; border-radius: 6px; background: #F2F6FC;
       border: 1px solid #D5E1F0; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
     .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+    .today { margin: 0 0 8px; }
+    .today:empty { display: none; }
+    .today h2 { font-size: 13px; font-weight: 600; margin: 0 0 2px; }
+    .trow { display: flex; align-items: baseline; gap: 6px; padding: 1px 0; }
+    .trow .dot { transform: translateY(-1px); }
+    .tnote { color: #666; }
+    .trow + .tnote { padding-left: 14px; }
     /* Until the saved choice and the calendar names load, the chip is a same-size
        placeholder, so the widget doesn't change height when they arrive. */
     .loading .ychip { color: transparent; pointer-events: none;
@@ -388,14 +396,53 @@
       });
       row.append(filter.chip);
       area.append(filter.panel);
-      wrap.append(area, row);
+      const today = document.createElement("div");
+      today.className = "today";
+      wrap.append(area, today, row);
       root.append(style, wrap);
-      filters.set(box, { host, filter, wrap });
+      filters.set(box, { host, filter, wrap, today });
       showFilters();
     }
     box.appendChild(host);
     const { filter } = filters.get(box);
     fitFilter(box, host, filter.panel, filter.chip);
+  }
+
+  // --- today's events, listed above the calendars chip --------------------------------
+  // list: [{ colour, label }] (from byDay), with the layer filter already applied.
+  function showToday(box, list) {
+    const el = filters.get(box)?.today;
+    if (!el) return;
+    const heading = document.createElement("h2");
+    heading.textContent = "Today";
+    const rows = (list || []).slice(0, MAX_POPOUT_ROWS).map((e) => {
+      const row = document.createElement("div");
+      row.className = "trow";
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.style.background = e.colour;
+      const text = document.createElement("span");
+      text.textContent = e.label;
+      row.append(dot, text);
+      return row;
+    });
+    const note = document.createElement("div");
+    note.className = "tnote";
+    if (!rows.length) note.textContent = "Nothing on today";
+    else if (list.length > rows.length) note.textContent = `+${list.length - rows.length} more`;
+    el.replaceChildren(heading, ...rows, ...(note.textContent ? [note] : []));
+    const { host, filter } = filters.get(box);
+    fitFilter(box, host, filter.panel, filter.chip);
+  }
+
+  // Today's events: from the term's events when today is in the visible term, or else
+  // asked for on their own (cached like the term's). days: the term's events by day.
+  async function todaysEvents(userId, from, to, days) {
+    const today = new Date();
+    const key = ymd(today);
+    if (ymd(from) <= key && key <= ymd(to)) return days.get(key) || [];
+    const own = await fetchEvents(userId, new Date(today.getFullYear(), today.getMonth(), today.getDate()), addDays(today, 1));
+    return own ? byDay(own).get(key) || [] : null;
   }
 
   // --- keep up with the widget (it redraws when you change term) ---------------------
@@ -449,7 +496,10 @@
         const fresh = findCalendars().find((c) => c.table === cal.table);
         const now = fresh && dateCells(fresh);
         if (!now || `${ymd(now[0].date)}|${ymd(now[now.length - 1].date)}` !== range) { again = true; continue; }
-        paint(now, byDay(events));
+        const days = byDay(events);
+        paint(now, days);
+        const today = await todaysEvents(userId, from, to, days);
+        if (today) showToday(cal.box, today);
       }
     } finally {
       running = false;

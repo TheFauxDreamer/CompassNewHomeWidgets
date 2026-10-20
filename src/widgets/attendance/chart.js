@@ -459,7 +459,7 @@ globalThis.CompassAttendanceUI = (() => {
       const uc = data.unmarkedCheck;
       if (data.notMarkedError) notes.push([`Couldn't check today's unmarked rolls, so students in them may show with the half-day mark: ${data.notMarkedError}`]);
       else if (uc && uc.rolls && !uc.students) {
-        notes.push([`${uc.rolls} unmarked roll${uc.rolls === 1 ? " has" : "s have"} started, but no not-marked students were found in them ` +
+        notes.push([`Compass lists ${uc.rolls} unmarked roll${uc.rolls === 1 ? "" : "s"} today, but no not-marked students were found in them ` +
           `(${uc.opened} opened${uc.failed ? `, ${uc.failed} failed` : ""}).`]);
       }
       if (uc?.students) {

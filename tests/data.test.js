@@ -45,6 +45,17 @@ test("tally counts students in an unmarked roll as Not marked, but never a Q cod
   assert.equal(r.counts.excluded, 1);
 });
 
+// Before the roll is marked, the grid has a record only for students with a note.
+test("tally counts a student with no record as Not marked when they're in an unmarked roll", () => {
+  const students = [
+    line(1, "Year 1", { [TUE]: [590, 590] }), // a note: Notified as Sick
+    line(2, "Year 1", {}),                    // no record yet, in the AM roll
+    line(3, "Kindergarten", {}),              // no record and no roll (kindy day off)
+  ];
+  const r = A.tally(students, TUE, "am", new Set([2]));
+  assert.deepEqual([r.counts.approved, r.counts.unmarked, r.total], [1, 1, 2]);
+});
+
 test("summarise shows today's AM until more than 100 students have a PM mark", () => {
   const now = new Date(2026, 9, 13, 13, 0);
   const few = Array.from({ length: 50 }, (_, i) => line(i, "Year 1", { [TUE]: [480, 480] }));
@@ -72,14 +83,15 @@ test("unmarkedStudents finds the students in an unmarked AM roll", async () => {
   const am = new Date(2026, 9, 15, 8, 45), pm = new Date(2026, 9, 15, 12, 30), end = new Date(2026, 9, 15, 15, 0);
   const timeline = (amStatus) => [
     { name: "AM Roll", start: msDate(am), finish: msDate(pm), ...amStatus },
-    { name: "PM Roll", start: msDate(pm), finish: msDate(end) },
+    { name: "PM Roll", start: msDate(pm), finish: msDate(end), ...amStatus },
   ];
   mockFetch({
     GetAllUnmarkedRolls: () => ({ d: { total: 2, data: [
-      { id: "7151020260045", start: msDate(am) },                          // started: checked
-      { id: "7151020260430", s: new Date(2026, 9, 15, 12, 30).toISOString() }, // not started yet
+      { id: "7151020260045", start: msDate(am) },                           // started
+      { id: "7151020260430", s: new Date(2026, 9, 15, 12, 30).toISOString() }, // not started yet: checked too
+      { id: "7141020260045", s: new Date(2026, 9, 14, 8, 45).toISOString() },  // yesterday: left out
     ] } }),
-    GetRollPackage: () => ({ d: { success: true, data: { start: am.toISOString(), rollData: [
+    GetRollPackage: (b) => ({ d: { success: true, data: { start: (b.instanceId.endsWith("0430") ? pm : am).toISOString(), rollData: [
       { uid: 11, userTimeLinePeriods: timeline({}) },                                   // no status at all
       { uid: 12, userTimeLinePeriods: timeline({ extendedStatus: { id: 470 } }) },       // Not Marked
       { uid: 13, userTimeLinePeriods: timeline({ extendedStatus: { id: 480 } }) },       // Present
@@ -87,8 +99,8 @@ test("unmarkedStudents finds the students in an unmarked AM roll", async () => {
   });
   const r = await A.unmarkedStudents(now);
   assert.deepEqual([...r.am].sort(), [11, 12]);
-  assert.deepEqual([...r.pm], []);
-  assert.deepEqual([r.rolls, r.opened, r.failed], [1, 1, 0]);
+  assert.deepEqual([...r.pm].sort(), [11, 12]);
+  assert.deepEqual([r.rolls, r.opened, r.failed], [2, 2, 0]);
 });
 
 test("unmarkedStudents counts a roll that Compass can't open", async () => {
@@ -192,4 +204,23 @@ test("schoolCodeList gives the school's codes, with the group from STATUSES or n
   // Once loaded, the per-code chart uses the school's own names.
   const r = A.tally([line(1, "Year 1", { [TUE]: [510, 510] })], TUE, "am");
   assert.equal(r.byCode[0].name, "Not Present Unexplained");
+});
+
+test("load shows today's AM as Not marked before any roll is marked", async () => {
+  const now = new Date(2026, 9, 13, 8, 0); // Tuesday, before the AM roll starts
+  const am = new Date(2026, 9, 13, 8, 45), pm = new Date(2026, 9, 13, 12, 30);
+  mockFetch({
+    GetUserIdsBySearchApiQuery: () => ({ d: { success: true, data: [1, 2] } }),
+    "/graphql/": (b) => (b.operationName === "GetExtendedStatuses" ? { data: { currentOrganisation: { extendedStatuses: [] } } }
+      : { data: { currentOrganisation: { halfDaySummaryGridLinesByWeekStart: [
+        line(1, "Year 1", { "2026/10/12": [480, 480] }), line(2, "Year 1", { "2026/10/12": [480, 480] }),
+      ] } } }),
+    GetAllUnmarkedRolls: () => ({ d: { total: 1, data: [{ id: "r", s: am.toISOString() }] } }),
+    GetRollPackage: () => ({ d: { success: true, data: { start: am.toISOString(), rollData: [1, 2].map((uid) => ({
+      uid, userTimeLinePeriods: [{ name: "AM", start: am.toISOString(), finish: pm.toISOString() }],
+    })) } } }),
+  });
+  const r = await A.load(now);
+  assert.deepEqual([r.date, r.half], ["2026/10/13", "am"]);
+  assert.equal(A.tally(r.students, r.date, r.half, r.notMarked).counts.unmarked, 2);
 });

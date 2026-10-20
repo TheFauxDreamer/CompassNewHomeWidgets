@@ -27,7 +27,8 @@ The widget selects the session automatically:
 - On a school day, the widget shows the AM roll. When more than 100 students have a PM code, the widget shows the PM roll.
 - On other days, the widget shows the most recent session that has marked students.
 
-For today's session, the widget also checks the unmarked rolls that have started. The students in those rolls count as **Not marked**, even when the Compass half-day grid already shows a code for them.
+For today's session, the widget also checks today's unmarked rolls, including the rolls that haven't started yet. The students in those rolls count as **Not marked**, even when the Compass half-day grid already shows a code for them, or has no record for them yet.
+Before any roll is marked, Compass's half-day grid has a record only for the students with an attendance note. Because of the rolls, the widget still shows every expected student from the start of the day: the students with a note show with their code, and the other students show as **Not marked**.
 The widget opens each unmarked roll to find its students, so a day with many unmarked rolls takes a little longer to load.
 
 Students who don't come every day (for example, kindy) are counted only on their own days. On their other days Compass has no attendance record for them, so they aren't in the chart and they don't count as **Not marked**. This needs no setting.
@@ -71,7 +72,7 @@ Click **Periods** or **On site** to change the graph. The browser keeps your cho
 
 Where the data comes from:
 
-- With an AM/PM period structure, the widget uses the Compass half-day grid (one request), and the students in unmarked rolls count as **Not marked**.
+- With an AM/PM period structure, the widget uses the Compass half-day grid (one request), and the students in unmarked rolls count as **Not marked**. Before school starts, the AM bar already shows every student in an AM roll (as **Not marked** until the roll is marked).
 - With more periods, the widget opens the class roll of every class for each period that has started, so it loads more slowly.
   A circle with a count shows the progress. Rolls that are fully marked are kept until you reload the page, so a refresh opens only the rolls that can still change.
   This uses the class list from Schedule Builder. If your Compass account can't see it, the widget shows an error.
@@ -202,7 +203,7 @@ The labels below the timeline show the hours (the default). To show the start ti
 click **Period starts** below **Times on the timeline**, then click **Save**. The last label shows the end of the last period.
 When two periods start very close together, the second label is left out so that the labels don't overlap. Put the pointer on a period to see its times.
 
-### Enrolment
+### Student Numbers
 
 This widget shows how many students are enrolled, with the number in each group.
 
@@ -252,6 +253,7 @@ These feeds are free, but they are not for commercial use. The widget sends only
 
 This feature adds coloured dots to the Compass "Term Calendar" widget.
 A dot shows that a day has one or more events. Put the pointer on a day to see its events, each with its matching coloured dot.
+Today's events are also listed at the bottom of the widget, above the calendars chip, so you don't need to put the pointer on today. The list shows "Nothing on today" when there are no events, and it follows the calendars that you choose.
 
 To choose which calendars show dots, click the **All calendars** chip at the bottom of the widget and tick or untick the calendars.
 Your choice is saved in this browser. The list shows your school's calendars that appear on the homepage, each with its colour, plus any other kinds of event (for example, Events) that have loaded.
@@ -325,6 +327,15 @@ The extension widgets work in the same way as the Compass widgets in the layout 
 4. To add a removed widget again, click **Add Widget**, then select the widget. The extension widgets are at the end of the list.
 5. Click **Save** or **Save and Close** to keep the changes. If you click **Close**, the changes are not kept.
 
+### Widgets that need access you don't have
+
+Some widgets need access to parts of Compass that not every staff member has (for example, the attendance grid, the unmarked rolls or Chronicle). The extension checks this with a small request to the same Compass call that the widget uses:
+
+- A widget that you can't load is not in the **Add Widget** list.
+- A widget that is already on your homepage shows "It looks like your permissions have changed and you don't have the required access for this widget. Contact your line manager." You can still remove it in the layout editor.
+
+The result of each check is kept in the browser for 6 hours for each Compass user. Being logged out or a Compass error doesn't count as missing access.
+
 The browser keeps the positions and the removed widgets. Compass does not keep them.
 Thus, the settings apply only to the browser that you use.
 Compass shows a different number of columns for each screen width. The extension keeps a different position for each number of columns.
@@ -395,6 +406,7 @@ Set `TEST_NAMES` back to `false` before you release the extension.
 | `src/shared/groups.js` | The Compass Custom Groups for the Attendance, Arrivals & Departures and Recent Chronicle filters. |
 | `src/shared/names.js` | The test names (Final Fantasy names instead of real names). |
 | `src/shared/periods.js` | The periods of a school day (custom timetable) for the Current Period widget. |
+| `src/shared/access.js` | Checks that the staff member can load each widget's data (`CompassAccess`), and shows the permissions message. |
 | `src/shared/theme.js` | The base look (`CompassTheme.CSS`) and the icons (`CompassTheme.ICONS`) for all widgets. |
 | `src/widgets/attendance/data.js` | Gets the attendance data from Compass and counts it. Contains the list of attendance codes. |
 | `src/widgets/attendance/chart.js` | The Attendance chart, for the homepage widget and the toolbar panel. |
@@ -405,11 +417,11 @@ Set `TEST_NAMES` back to `false` before you release the extension.
 | `src/widgets/chronicle.js` | The Recent Chronicle widget. |
 | `src/widgets/relief.js` | The Relief widget. |
 | `src/widgets/period.js` | The Current Period widget, with the timetable share code. |
-| `src/widgets/enrolment.js` | The Enrolment widget (students by faction, class or year group). |
+| `src/widgets/enrolment.js` | The Student Numbers widget (students by faction, class or year group). |
 | `src/widgets/weather.js` | The Weather widget. `src/toolbar/background.js` gets the BOM files for it. |
 | `src/homepage/welcome.js` | The welcome card that shows after a new install. |
 | `src/homepage/homepage.js` | Adds the widgets to the Compass homepage and to the layout editor. Moves and hides the widgets. Shows the welcome card while no widget is on the homepage. |
-| `src/homepage/calendar-dots.js` | Adds the event dots to the Term Calendar widget. |
+| `src/homepage/calendar-dots.js` | Adds the event dots and today's events to the Term Calendar widget. |
 | `src/homepage/countdown-colours.js` | Adds the colour choice to the Compass Countdown widgets. |
 | `src/pages/inconsistencies.js` | The Period inconsistencies page. It shows only at the page's own address (`/?ext=period-inconsistencies`). |
 | `src/homepage/task-extras.js` | Adds the full names on hover, the sub-tasks and the due-date colours to the Compass task list. |
@@ -441,7 +453,7 @@ The toolbar panel loads its own list of scripts. This list is in `src/toolbar/ba
 1. Make a new script in `src/widgets/` that has a `mount(host, { preview })` function. The function shows the widget in `host`.
    It returns `{ refresh, stop }`. Use `CompassTheme.CSS` and `CompassTheme.ICONS` from `src/shared/theme.js` for the base look.
 2. Add the script to `content_scripts` in `manifest.json`, after the other widgets and before `src/homepage/homepage.js`.
-3. Add the widget to the `CARDS` list in `src/homepage/homepage.js`.
+3. Add the widget to the `CARDS` list in `src/homepage/homepage.js`. If it needs Compass data, add an access check for it in `src/shared/access.js` (`CHECKS` and `CARD_CHECKS`).
 4. If the widget uses year groups, use `CompassYears.filter` from `src/shared/years.js`.
 5. Put the logic that doesn't need the page (counting, sorting, parsing Compass data) in functions that the widget returns, and add tests for them in `tests/` (see "Run the tests").
 6. Add each Compass call to `docs/COMPASS_CALLS.md`.

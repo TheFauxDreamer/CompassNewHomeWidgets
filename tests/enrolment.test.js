@@ -1,4 +1,4 @@
-// The Enrolment widget's counts in src/widgets/enrolment.js.
+// The Student Numbers widget's counts in src/widgets/enrolment.js.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { load } = require("./load.js");

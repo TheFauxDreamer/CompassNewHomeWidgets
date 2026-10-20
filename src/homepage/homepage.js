@@ -27,6 +27,7 @@
   window.__compassAttendanceWidget = true;
 
   const EDITING = new URLSearchParams(location.search).get("editing") === "true";
+  const ACCESS = globalThis.CompassAccess;
   const LAYOUT_SELECTOR = '[id="single-spa-application:HomePageLayout"]';
   // Our cards, in placement order. Each remembers its own position per screen size
   // as { "<columnCount>": { column, index } }. With no saved position a card goes
@@ -97,12 +98,14 @@
     },
     {
       id: "compass-enrolment-widget",
-      title: "Enrolment (extension)",
+      title: "Student Numbers (extension)",
       posKey: "enrolmentWidgetPosition",
       after: "compass-period-widget",
       mount: (host, preview) => globalThis.CompassEnrolmentUI.mount(host, { preview }),
     },
   ].map((c) => ({ ...c, el: null, api: null, positions: {} }));
+  // In the editor, check every card's access now, so the results are ready for Add Widget.
+  if (EDITING) for (const c of CARDS) ACCESS.check(c.id);
 
   const HIDDEN_KEY = "hiddenWidgets"; // ids of cards removed from the homepage
   const NEW_INSTALL_KEY = "newInstall"; // set by background.js on a new install
@@ -442,8 +445,21 @@
     host.style.cssText = "display:block;width:100%;min-width:0;max-width:100%;flex:1 1 auto;box-sizing:border-box;";
     paper.appendChild(host);
     wrapper.appendChild(paper);
-    def.api = def.mount(host, false);
+    if (ACCESS.known(def.id) === "denied") ACCESS.showDenied(host);
+    else def.api = def.mount(host, false);
+    whenDenied(def, host);
     return wrapper;
+  }
+
+  // Swaps a card for the permissions message when its access check (access.js) says the
+  // staff member can't load its data.
+  function whenDenied(def, host) {
+    ACCESS.check(def.id).then((result) => {
+      if (result !== "denied" || !host.isConnected) return;
+      def.api?.stop?.();
+      def.api = null;
+      ACCESS.showDenied(host);
+    });
   }
 
   // Copies the structure/classes of a real editor widget so it looks the same.
@@ -515,7 +531,10 @@
     inner.append(head, bodyBox);
     paper.appendChild(inner);
     wrap.appendChild(paper);
-    def.mount(host, true);
+    // A card the staff member can't load shows the message here too, so it can be removed.
+    if (ACCESS.known(def.id) === "denied") ACCESS.showDenied(host);
+    else def.mount(host, true);
+    whenDenied(def, host);
 
     enableDrag(def, handle, wrap);
     return wrap;
@@ -598,7 +617,8 @@
     if (!menu || menu.dataset.extAdded) return;
     menu.dataset.extAdded = "1";
     const sample = [...menu.querySelectorAll('[role="menuitem"], [role="option"], li')].pop();
-    for (const def of CARDS.filter((c) => hidden.has(c.id))) {
+    // Cards that the staff member can't load (access.js) aren't offered.
+    for (const def of CARDS.filter((c) => hidden.has(c.id) && ACCESS.known(c.id) !== "denied")) {
       const item = sample ? sample.cloneNode(false) : document.createElement("li");
       item.removeAttribute("id");
       item.removeAttribute("aria-disabled");

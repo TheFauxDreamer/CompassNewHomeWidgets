@@ -335,7 +335,9 @@ globalThis.CompassDayAttendanceUI = (() => {
       const students = filtered();
       if (students === null) { $("summary").textContent = `Loading ${G.label(years)}…`; drawLoading(); return; }
       const { periods } = day;
-      const startedIdx = periods.map((p, i) => (p.start <= now ? i : -1)).filter((i) => i >= 0);
+      // open: the periods to draw. Before school, the AM roll already counts (data.js loadDay).
+      const open = periods.map((p, i) => !!day.open?.[i] || p.start <= now);
+      const startedIdx = periods.map((p, i) => (open[i] ? i : -1)).filter((i) => i >= 0);
       const latest = startedIdx.length ? startedIdx[startedIdx.length - 1] : -1;
 
       // Geometry: one time axis for both views.
@@ -384,7 +386,7 @@ globalThis.CompassDayAttendanceUI = (() => {
         // One stacked column for each period, across its start–finish time; 2px gaps.
         periods.forEach((p, i) => {
           const x0 = x(p.start.getTime()) + 1, x1 = x(p.finish.getTime()) - 1, bw = Math.max(2, x1 - x0);
-          if (p.start > now) {
+          if (!open[i]) {
             svg.append(svgEl("rect", { x: x0, y: y(1), width: bw, height: y(0) - y(1), rx: 4, fill: "none", stroke: "#dadce0",
               "stroke-dasharray": "3 3" }, `${p.name} · starts ${fmtTime(p.start)}`));
           } else {

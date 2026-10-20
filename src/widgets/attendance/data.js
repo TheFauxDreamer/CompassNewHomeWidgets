@@ -195,7 +195,8 @@ globalThis.CompassAttendance = (() => {
   const PM_SWITCH_THRESHOLD = 100; // PM needs MORE than this many marked students
 
   // notMarked: a Set of user IDs to count as "Not marked" (students in a roll that isn't
-  // marked yet, see unmarkedStudents), or null.
+  // marked yet, see unmarkedStudents), or null. A student in it counts even with no record in
+  // the grid (before the roll is marked, only students with a note have one).
   function tally(students, date, half, notMarked = null) {
     const counts = { present: 0, offsite: 0, approved: 0, unapproved: 0, unmarked: 0, excluded: 0, unknown: 0 };
     const unknownCodes = new Map();
@@ -203,8 +204,8 @@ globalThis.CompassAttendance = (() => {
     const byCode = new Map(); // "code|name" -> { code, name, group, count } for the per-code chart
     for (const s of students) {
       const day = (s.days || []).find((d) => d.date === date);
-      if (!day) continue;
-      const h = halfOf(day, half);
+      if (!day && !notMarked?.has(Number(s.userId))) continue; // no record (for example, kindy on a day off)
+      const h = day ? halfOf(day, half) : { id: NOT_MARKED_ID, category: "unmarked", auto: false };
       if (notMarked?.has(Number(s.userId)) && h.category !== "excluded") h.category = "unmarked";
       counts[h.category]++;
       if (h.category !== "unknown" && h.category !== "excluded") {
@@ -300,13 +301,15 @@ globalThis.CompassAttendance = (() => {
 
   // --- students in today's unmarked rolls --------------------------------------------
   // The half-day grid does not always show a student as not marked while a roll for that
-  // half is still unmarked (seen in the AM). So the widget also asks Compass for today's
-  // unmarked rolls (the same call as Attendance > Unmarked Rolls), opens each one that has
-  // started (the same call as a class roll), and counts its not-marked students as
-  // "Not marked" for that half of the day.
+  // half is still unmarked (seen in the AM). Before a roll is marked, the grid has no record
+  // at all for most students (only those with an attendance note). So the widget also asks
+  // Compass for today's unmarked rolls (the same call as Attendance > Unmarked Rolls), opens
+  // each one, including the ones that haven't started yet (the same call as a class roll), and
+  // counts its not-marked students as "Not marked" for that half of the day.
   const pad2 = (n) => String(n).padStart(2, "0");
   const stamp = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T00:00:00`;
   const NOT_MARKED_ID = 470;
+  const NOT_MARKED_STATUS = () => ({ id: NOT_MARKED_ID, name: STATUS_BY_ID[NOT_MARKED_ID][2], code: STATUS_BY_ID[NOT_MARKED_ID][1], category: "unmarked" });
   const ROLL_REQUESTS_AT_ONCE = 6;
 
   // "2026-09-25T03:50:00Z", or "/Date(1790272200000+1000)/". Gives a Date or null.
@@ -336,7 +339,7 @@ globalThis.CompassAttendance = (() => {
       if (!d.data.length || items.length >= (d.total ?? 0)) break;
     }
     const today = now.toDateString();
-    return items.filter((it) => { const s = parseWhen(it.s, it.start); return s && s.toDateString() === today && s <= now; });
+    return items.filter((it) => { const s = parseWhen(it.s, it.start); return s && s.toDateString() === today; });
   }
 
   // How one entry of a student's day timeline (in a class roll) reads: { id, name, code, notMarked }.
@@ -404,8 +407,8 @@ globalThis.CompassAttendance = (() => {
     return { opened: true, students: out };
   }
 
-  // { am: Set(user IDs), pm: Set(user IDs), rolls, opened, failed } for today. rolls: the
-  // unmarked rolls that have started; opened: the ones Compass gave; failed: requests that
+  // { am: Set(user IDs), pm: Set(user IDs), rolls, opened, failed } for today. rolls: today's
+  // unmarked rolls; opened: the ones Compass gave; failed: requests that
   // failed. The counts show in the chart, so a problem here is visible.
   // onProgress({ done, total, label }) runs as the rolls load.
   async function unmarkedStudents(now = new Date(), onProgress = null) {
@@ -508,8 +511,24 @@ globalThis.CompassAttendance = (() => {
     fetchCodes().catch(() => {}); // the names only; the chart works without them
     const ids = await fetchStudentIds();
     const thisMonday = mondayOf(now);
+    const today = fmt(now);
+    // Today's unmarked rolls, asked for at most once.
+    let unmarked = null, unmarkedError = "";
+    const todaysUnmarked = async () => {
+      if (!unmarked && !unmarkedError) {
+        try { unmarked = await unmarkedStudents(now, onProgress); } catch (e) { unmarkedError = e.message || String(e); }
+      }
+      return unmarked;
+    };
 
-    let result = summarise(await fetchWeek(fmt(thisMonday), ids), now);
+    const week = await fetchWeek(fmt(thisMonday), ids);
+    let result = summarise(week, now);
+    if (result?.date !== today) {
+      // Before any roll is marked (and with no notes), the grid has nothing for today, but
+      // today's rolls already list the students who are expected: show today as Not marked.
+      const u = await todaysUnmarked();
+      if (u && (u.am.size || u.pm.size)) result = { date: today, half: u.am.size ? "am" : "pm", students: week.filter((l) => l.isActive !== false) };
+    }
     if (!result) {
       // Nothing marked yet this week (e.g. Monday before roll call) - use last week.
       const lastMonday = new Date(thisMonday);
@@ -533,12 +552,12 @@ globalThis.CompassAttendance = (() => {
     if (result && periodError) result.periodError = periodError;
     // For today's session, also count the students in rolls that aren't marked yet. If this
     // fails, the chart still shows the half-day grid.
-    if (result && result.date === fmt(now)) {
-      try {
-        const u = await unmarkedStudents(now, onProgress);
+    if (result && result.date === today) {
+      const u = await todaysUnmarked();
+      if (u) {
         result.notMarked = u[result.half];
         result.unmarkedCheck = { rolls: u.rolls, opened: u.opened, failed: u.failed, students: u[result.half].size };
-      } catch (e) { result.notMarkedError = e.message || String(e); }
+      } else result.notMarkedError = unmarkedError;
     }
     return result;
   }
@@ -572,18 +591,22 @@ globalThis.CompassAttendance = (() => {
     const lines = (await fetchWeek(fmt(mondayOf(now)), ids)).filter((l) => l.isActive !== false);
 
     if (isAmPm(periods)) {
+      // Asked for even before school starts: before a roll is marked, the grid has a record
+      // only for the students with a note, and the rolls list everyone who is expected.
       let notMarked = { am: new Set(), pm: new Set() }, unmarkedError = "";
-      if (started.some(Boolean)) {
-        onProgress?.({ step: "rolls", label: "unmarked rolls" });
-        try { notMarked = await unmarkedStudents(now, onProgress); } catch (e) { unmarkedError = e.message || String(e); }
-      }
+      onProgress?.({ step: "rolls", label: "unmarked rolls" });
+      try { notMarked = await unmarkedStudents(now, onProgress); } catch (e) { unmarkedError = e.message || String(e); }
       const halves = periods.map((p) => String(p.name).trim().toLowerCase());
+      // open: the halves to show. The ones that have started, and the first one from the start
+      // of the day once its roll exists (everyone in it shows as Not marked).
+      const open = started.map((s, i) => s || (i === 0 && notMarked[halves[0]]?.size > 0));
       const students = lines.map((l) => {
         const day = (l.days || []).find((d) => d.date === date);
         return {
           userId: Number(l.userId), yearLevelString: l.yearLevelString,
           statuses: halves.map((h, i) => {
-            if (!day || !started[i]) return null;
+            if (!open[i]) return null;
+            if (!day) return notMarked[h].has(Number(l.userId)) ? NOT_MARKED_STATUS() : null;
             const s = halfOf(day, h);
             const category = notMarked[h].has(Number(l.userId)) && s.category !== "excluded" ? "unmarked" : s.category;
             return { id: s.id, name: s.name, code: s.code, category };
@@ -592,7 +615,7 @@ globalThis.CompassAttendance = (() => {
       });
       const unmarkedCheck = notMarked.rolls != null
         ? { rolls: notMarked.rolls, opened: notMarked.opened, failed: notMarked.failed, students: notMarked.am.size + notMarked.pm.size } : null;
-      return { date, periods, students, mode: "halfday", unmarkedCheck, unmarkedError };
+      return { date, periods, open, students, mode: "halfday", unmarkedCheck, unmarkedError };
     }
 
     const { rows, rolls } = await loadRollsForDay(periods, started, { onProgress });
@@ -982,7 +1005,7 @@ globalThis.CompassAttendance = (() => {
     return { students, sessions: trendSessions(students, now), now };
   }
 
-  // --- enrolment (the "Enrolment" widget) ------------------------------------------------
+  // --- enrolment (the "Student Numbers" widget) ------------------------------------------------
   // The active students, from the same half-day grid: [{ userId, year, form, house }].
   async function loadRoster(now = new Date()) {
     const ids = await fetchStudentIds();
@@ -1000,7 +1023,7 @@ globalThis.CompassAttendance = (() => {
     return codes.map((c) => ({ ...c, group: CATEGORY_BY_STATUS_ID[c.id] || null }));
   }
 
-  return { load, loadDay, loadInconsistencyRange, inconsistencies, loadMarkings, forgetMarkings, teacherText, offsiteSpans, explainedBy, summariseInconsistencies, INCONSISTENCY_PAGE, schoolCodeList, GROUP_BY_COLOUR, loadRoster, loadTrend, trendSessions, enrolment, enrolmentNote, summarise, tally, unmarkedStudents, instanceIds, SESSION_KEY, yearLevels, filterByYears, filterByUsers, CATEGORIES, CATEGORY_BY_STATUS_ID, STATUSES };
+  return { USER_IDS_QUERY, GRID_QUERY, load, loadDay, loadInconsistencyRange, inconsistencies, loadMarkings, forgetMarkings, teacherText, offsiteSpans, explainedBy, summariseInconsistencies, INCONSISTENCY_PAGE, schoolCodeList, GROUP_BY_COLOUR, loadRoster, loadTrend, trendSessions, enrolment, enrolmentNote, summarise, tally, unmarkedStudents, instanceIds, SESSION_KEY, yearLevels, filterByYears, filterByUsers, CATEGORIES, CATEGORY_BY_STATUS_ID, STATUSES };
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.CompassAttendance;
