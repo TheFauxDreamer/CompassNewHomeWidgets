@@ -18,8 +18,8 @@ test("countBy sorts year groups in school order", () => {
 });
 
 test("each faction gets the colour in its name, and the others a fixed colour each", () => {
-  const c = E.factionColours(["Blue", "Cosmo Canyon", "Red Lions", "Wutai"]);
+  const c = E.factionColours(["Blue", "Cosmo Canyon", "Red XIII", "Wutai"]);
   assert.equal(c.get("Blue"), "#2A6FD6");
-  assert.equal(c.get("Red Lions"), "#D63B3B");
+  assert.equal(c.get("Red XIII"), "#D63B3B");
   assert.notEqual(c.get("Cosmo Canyon"), c.get("Wutai"));
 });

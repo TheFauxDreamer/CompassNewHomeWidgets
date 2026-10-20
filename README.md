@@ -123,6 +123,7 @@ This widget shows the percentage present for each roll session (AM and PM) of th
 - Under the graph, each day shows its weekday and date. A dashed line shows where a new week starts.
 - The graph shows a session after it has marks. Today's PM shows when more than 100 students have a PM mark, as in the Attendance widget.
 - The percentage is the Present group of the counted students, the same as the Attendance Today bars.
+- Dashed grey lines show the state average attendance: 89.1% for Years 1–6 and 82.6% for Years 7–10. A line shows only when the selected students include at least one of those year groups, so a primary school sees only the Years 1–6 line. Kindy, Pre-Primary and Years 11–12 have no line. The figures are `STATE_AVERAGES` in `src/widgets/trend.js`; update them when new figures come out.
 - The chip below the title shows the year groups or the Custom Groups. Click the chip to change the selection.
 - The widget refreshes every hour. Click the refresh button to refresh it immediately.
 

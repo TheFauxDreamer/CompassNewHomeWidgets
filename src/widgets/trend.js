@@ -1,12 +1,25 @@
 // "Attendance Trend" widget: the % present of each roll session (AM and PM) of this week and
 // last week, as one line, oldest to newest. It has its own year-group or Custom Group filter.
-// Counts only: the card never shows a student's name.
+// Counts only: the card never shows a student's name. Dashed lines show the state average
+// attendance for the bands of year groups in the selection (STATE_AVERAGES).
 // Data: CompassAttendance.loadTrend (src/widgets/attendance/data.js), the same half-day grid
 // as the Attendance widget, for two weeks.
 globalThis.CompassTrendUI = (() => {
   const REFRESH_MINUTES = 60;
   const CHART_HEIGHT = 150;
   const LINE = "#0072B2"; // the Present colour of the attendance widgets
+  // The state average attendance for each band of year groups. Update these when new
+  // figures come out.
+  const STATE_AVERAGES = [
+    { label: "Years 1–6", from: 1, to: 6, value: 0.891 },
+    { label: "Years 7–10", from: 7, to: 10, value: 0.826 },
+  ];
+  const yearNumber = (s) => { const m = String(s.yearLevelString || "").match(/(?:year|yr)\s*(\d+)/i); return m ? Number(m[1]) : null; };
+  // The averages for the bands that have at least one of the students.
+  function averagesFor(students) {
+    const years = new Set(students.map(yearNumber));
+    return STATE_AVERAGES.filter((a) => [...years].some((n) => n != null && n >= a.from && n <= a.to));
+  }
 
   const CSS_EXTRA = `
     .summary { color: #3E4B62; font-size: 13px; height: 20px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -20,6 +33,8 @@ globalThis.CompassTrendUI = (() => {
     .axis { font: 10px Cabin, Roboto, system-ui, sans-serif; fill: #5f6368; }
     .grid { stroke: #EAEBEE; stroke-width: 1; }
     .week { stroke: #dadce0; stroke-width: 1; stroke-dasharray: 3 3; }
+    .avg { stroke: #9aa0a6; stroke-width: 1.5; stroke-dasharray: 6 4; }
+    .avglabel { font: 10px Cabin, Roboto, system-ui, sans-serif; fill: #5f6368; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
     .hit { fill: transparent; }
     .hit:hover { fill: rgba(32, 50, 73, .06); }
     .status { color: #5f6368; font-size: 12px; margin-top: 6px; height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -135,16 +150,20 @@ globalThis.CompassTrendUI = (() => {
       }
       s.title = s.textContent;
 
-      // Geometry: sessions evenly spaced; the % axis from a round number below the lowest point to 100%.
+      // Geometry: sessions evenly spaced; the % axis from a round number below the lowest point
+      // (or state average) to 100%.
+      const averages = averagesFor(students);
       const plot = $("plot");
       plot.textContent = "";
       const W = plot.clientWidth || 320, H = CHART_HEIGHT;
       const m = { l: 32, r: 8, t: 8, b: 28 };
-      const low = Math.max(0, Math.floor((Math.min(...points.map((p) => p.value)) * 100 - 5) / 10) * 10) / 100;
+      const lowest = Math.min(...points.map((p) => p.value), ...averages.map((a) => a.value));
+      const low = Math.max(0, Math.floor((lowest * 100 - 5) / 10) * 10) / 100;
       const step = points.length > 1 ? (W - m.l - m.r) / (points.length - 1) : 0;
       const x = (i) => (points.length > 1 ? m.l + i * step : (W + m.l - m.r) / 2);
       const y = (v) => m.t + (1 - (v - low) / (1 - low)) * (H - m.t - m.b);
-      const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Present: ${points.map((p) => `${fmtDay(p.date)} ${p.half.toUpperCase()} ${pct(p.present, p.total)}%`).join(", ")}` });
+      const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Present: ${points.map((p) => `${fmtDay(p.date)} ${p.half.toUpperCase()} ${pct(p.present, p.total)}%`).join(", ")}` +
+        averages.map((a) => `. State average, ${a.label}: ${(a.value * 100).toFixed(1)}%`).join("") });
       for (const v of [low, (low + 1) / 2, 1]) {
         svg.append(svgEl("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: "grid" }));
         svg.append(Object.assign(svgEl("text", { x: m.l - 4, y: y(v) + 3, "text-anchor": "end", class: "axis" }), { textContent: `${Math.round(v * 100)}%` }));
@@ -162,6 +181,15 @@ globalThis.CompassTrendUI = (() => {
           svg.append(svgEl("line", { x1: wx, x2: wx, y1: m.t, y2: H - m.b, class: "week" }));
         }
       });
+      // The state averages: a dashed line across the plot, labelled "State Avg" on the line at
+      // its left end (the latest sessions, at the right, are the ones people look at). The
+      // label's white outline breaks the dashes behind it.
+      for (const a of averages) {
+        const title = `State average, ${a.label}: ${(a.value * 100).toFixed(1)}%`;
+        svg.append(svgEl("line", { x1: m.l, x2: W - m.r, y1: y(a.value), y2: y(a.value), class: "avg" }, title));
+        svg.append(Object.assign(svgEl("text", { x: m.l + 4, y: y(a.value), "dominant-baseline": "central", class: "avglabel" }),
+          { textContent: "State Avg" }));
+      }
       // The line, the points (with a ring of the card colour) and a hover column for each point.
       svg.append(svgEl("path", { d: points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(""),
         fill: "none", stroke: LINE, "stroke-width": 2, "stroke-linejoin": "round" }));
@@ -235,5 +263,5 @@ globalThis.CompassTrendUI = (() => {
     return { refresh, stop: () => { clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); resize.disconnect(); } };
   }
 
-  return { mount };
+  return { mount, averagesFor, STATE_AVERAGES };
 })();
