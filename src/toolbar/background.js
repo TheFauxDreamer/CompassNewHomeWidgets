@@ -39,3 +39,22 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     .catch((e) => reply({ error: e.message || String(e) }));
   return true; // reply comes later
 });
+
+// Suspended on site widget: shows a desktop notification for a suspended student on site.
+// The profile address is built from the Compass tab that sent the message, never from the message.
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg?.type !== "suspension-notify") return;
+  let origin = "";
+  try { origin = new URL(sender.url).origin; } catch (_) {}
+  if (!/^https:\/\/[^/]+\.compass\.education$/.test(origin) || !Number.isInteger(msg.userId)) return;
+  chrome.notifications.create(`suspension|${origin}|${msg.userId}|${String(msg.key || "")}`, {
+    type: "basic", iconUrl: "icons/icon128.png", priority: 2, requireInteraction: true,
+    title: String(msg.title || "Suspended student on site"), message: String(msg.message || ""),
+  });
+});
+chrome.notifications.onClicked.addListener((id) => {
+  const [kind, origin, userId] = id.split("|");
+  if (kind !== "suspension") return;
+  chrome.tabs.create({ url: `${origin}/Records/User.aspx?userId=${encodeURIComponent(userId)}` });
+  chrome.notifications.clear(id);
+});

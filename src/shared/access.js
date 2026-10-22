@@ -69,6 +69,13 @@ globalThis.CompassAccess = (() => {
       { unifiedUserIds: null, page: 1, start: 0, limit: 1, filter: "[]" })).result,
     movements: async () => (await request("/Services/Attendance.svc/GetArrivalsAndDepartures?sessionstate=readonly",
       { fromFilter: null, toFilter: null, typeFilter: null, filter: "[]", page: 1, start: 0, limit: 1 })).result,
+    // The school's attendance notes (one Suspended note), then the half-day grid as for attendance.
+    suspensions: async () => {
+      const S = globalThis.CompassSuspensions;
+      const notes = await request("/Services/Attendance.svc/GetParentApprovalsFiltered?sessionstate=readonly",
+        S.notesBody(1, "Suspended", new Date(), 1, 1));
+      return notes.result === "ok" ? CHECKS.attendance() : notes.result;
+    },
     chronicle: async () => (await request("/Services/ChronicleV2.svc/GetAllEntriesThin?sessionstate=readonly", {
       filter: {
         createdByFilter: [], categoryFilter: [], templateFilter: [], ratingFilter: [], formGroupFilter: [],
@@ -98,6 +105,7 @@ globalThis.CompassAccess = (() => {
     "compass-enrolment-widget": "attendance",
     "compass-unmarked-widget": "unmarked",
     "compass-movements-widget": "movements",
+    "compass-suspensions-widget": "suspensions",
     "compass-chronicle-widget": "chronicle",
     "compass-relief-widget": "relief",
     "compass-period-widget": "periods",

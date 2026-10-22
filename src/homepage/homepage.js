@@ -69,10 +69,17 @@
       mount: (host, preview) => globalThis.CompassMovementsUI.mount(host, { preview }),
     },
     {
+      id: "compass-suspensions-widget",
+      title: "Suspended on site (extension)",
+      posKey: "suspensionsWidgetPosition",
+      after: "compass-movements-widget",
+      mount: (host, preview) => globalThis.CompassSuspensionsUI.mount(host, { preview }),
+    },
+    {
       id: "compass-chronicle-widget",
       title: "Recent Chronicle (extension)",
       posKey: "chronicleWidgetPosition",
-      after: "compass-movements-widget",
+      after: "compass-suspensions-widget",
       mount: (host, preview) => globalThis.CompassChronicleUI.mount(host, { preview }),
     },
     {

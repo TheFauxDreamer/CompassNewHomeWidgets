@@ -156,6 +156,23 @@ This widget shows the students who arrived late or left early today, newest firs
 - The chip below the title shows the year groups in the list. Click the chip to change the year groups.
 - The widget refreshes every 5 minutes. Click the refresh button to refresh it immediately.
 
+### Suspended on site
+
+This widget alerts staff when a student whose suspension is active is at school today.
+
+- The suspensions come from the attendance notes with the Suspended (Z) code (Organise > Attendance > Attendance notes). A suspension entered in Chronicle adds this note, so the note's start and finish are the suspension's.
+- A student shows in a red row when, during the suspension, they are:
+  - marked present on a roll (Present, Late, Meeting, Medical or Sick Bay, Withdrawn);
+  - marked E (Educational Activity);
+  - signed in (an arrival in Arrivals & Departures).
+- Each row shows what happened (for example "Present (AM) · Signed in 8:47am"), the year group and the last day of the suspension. Click the name to open the student's profile.
+- A mark counts only when its half of the day or its period overlaps the suspension. For example, a suspension that starts at 12pm doesn't flag the AM roll.
+- The line at the top shows how many students are suspended today. Students who are suspended but not at school are not listed.
+- The widget reads the rolls and sign-ins only when a student is suspended today. If one of them can't be loaded, the footer says so and the widget uses the other.
+- **Desktop alerts**: click the bell button at the top of the card to turn on desktop notifications in this browser (click it again to turn them off). Each new event (a mark or a sign-in) shows one notification a day. Click a notification to open the student's profile. The widget can notify only while a Compass tab with the card is open (it can be in the background). The alerts follow the card's year-group or group filter.
+- The chip below the title shows the year groups in the list. Click the chip to change the year groups.
+- The widget refreshes every 5 minutes. Click the refresh button to refresh it immediately.
+
 ### Recent Chronicle
 
 This widget shows the newest Chronicle entries, newest first.
@@ -304,7 +321,7 @@ Click **Period inconsistencies** at the bottom of the panel to open the Period i
 
 ## Year-group filter
 
-The Attendance, Unmarked Rolls, Arrivals & Departures and Recent Chronicle widgets use the same year-group filter:
+The Attendance, Unmarked Rolls, Arrivals & Departures, Suspended on site and Recent Chronicle widgets use the same year-group filter:
 
 1. Click the chip below the widget title.
 2. Select the year groups. Select **All year groups** to show all year groups.
@@ -312,9 +329,9 @@ The Attendance, Unmarked Rolls, Arrivals & Departures and Recent Chronicle widge
 
 Each widget keeps its own selection. A change in one widget does not change the other widgets.
 
-### Custom groups (Attendance, Arrivals & Departures and Recent Chronicle)
+### Custom groups (Attendance, Arrivals & Departures, Suspended on site and Recent Chronicle)
 
-The Attendance, Arrivals & Departures and Recent Chronicle widgets can also filter by the student Custom Groups in Compass (People > Custom Groups):
+The Attendance, Arrivals & Departures, Suspended on site and Recent Chronicle widgets can also filter by the student Custom Groups in Compass (People > Custom Groups):
 
 1. Click the chip below the widget title.
 2. Click **Custom groups**, then select one or more groups. The widget shows the students who are in at least one of the groups. If there are many groups, type in the search box to find a group.
@@ -424,6 +441,7 @@ Set `TEST_NAMES` back to `false` before you release the extension.
 | `src/widgets/attendance/chart.js` | The Attendance chart, for the homepage widget and the toolbar panel. |
 | `src/widgets/unmarked.js` | The Unmarked Rolls widget. |
 | `src/widgets/movements.js` | The Arrivals & Departures widget. |
+| `src/widgets/suspensions.js` | The Suspended on site widget. |
 | `src/widgets/dayattendance.js` | The Attendance Today widget (period bars and the on-site line). |
 | `src/widgets/trend.js` | The Attendance Trend widget (the % present of each session of this week and last week). |
 | `src/widgets/chronicle.js` | The Recent Chronicle widget. |
