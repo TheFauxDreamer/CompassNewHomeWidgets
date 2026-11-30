@@ -19,6 +19,9 @@ This widget shows a pie chart of the attendance for the most recent roll session
   The enrolled students are the active students in the selected year groups or Custom Groups.
   Put the pointer on the line to see why some students are not counted: a code that means they are not expected at school (for example, Q), no record for the session (for example, kindy on their days off), or a code that the extension doesn't know.
   The chart and its percentages show the counted students.
+- To show the percentages of all enrolled students instead, click (i) and choose **Of all enrolled students** under **Percentages**.
+  The students who aren't counted then show as a grey **Not counted** slice. Attendance Today and Attendance Trend follow the same setting, and the browser keeps it.
+  With this setting, kindy students lower the percentage on their days off.
 - The chip below the title shows the year groups in the chart. Click the chip to change the year groups.
 - The widget refreshes every 15 minutes. Click the refresh button to refresh it immediately.
 
@@ -73,6 +76,7 @@ Click **Periods** or **On site** to change the graph. The browser keeps your cho
   goes up when a late student arrives and goes down when a student leaves early (from Arrivals & Departures). Students on an excursion are not on site.
   Click **By year** (at the start of the legend) to also show one coloured line for each year group. Each year group's line is the percentage of that year group on site.
   The dark line is the total. The legend shows each year group's percentage now. Put the pointer on the graph to see every year group at that time.
+  The percentage is of the students with a mark today (or of all enrolled students, with **Of all enrolled students** in the Attendance widget's (i) panel; then the Periods bars show the students who aren't counted in grey at the top). When some enrolled students have none, the line above the graph also shows the enrolled students (for example "440 of 475 on site now · 93% · 530 enrolled"). Put the pointer on it to see why some students are not counted.
   The colours stay the same for each year group, also when you change the filter. The graph shows up to eight year groups. Click **Total** to show only the total.
   Click **Fit** (in the legend) to make the % axis fit the lines, for example from 80% to 100%, so small changes are easier to see. Click **0–100%** to show the full axis again.
   The browser keeps your choice. The **Periods** bars always use 0–100%, because each bar shows all the students split into groups.
@@ -119,10 +123,10 @@ Where the data comes from:
 This widget shows the percentage present for each roll session (AM and PM) of this week and last week, as one line, oldest to newest.
 
 - Each point is one session. Put the pointer on a point to see the session, the percentage and the numbers, for example "Tue 14 Oct · AM · 92% present (440 of 478)".
-- The line above the graph shows the latest session and the change from the session before, for example "▲2 pts from AM".
+- The line above the graph shows the latest session, the counted and enrolled students, and the change from the session before, for example "Tue 14 Oct AM · 478 of 530 enrolled · 92% present · ▲2 pts from AM". Put the pointer on it to see why some students are not counted.
 - Under the graph, each day shows its weekday and date. A dashed line shows where a new week starts.
 - The graph shows a session after it has marks. Today's PM shows when more than 100 students have a PM mark, as in the Attendance widget.
-- The percentage is the Present group of the counted students, the same as the Attendance Today bars.
+- The percentage is the Present group of the counted students, the same as the Attendance Today bars. With **Of all enrolled students** (see the Attendance widget), it is of all enrolled students.
 - Dashed grey lines show the state average attendance: 89.1% for Years 1–6 and 82.6% for Years 7–10. A line shows only when the selected students include at least one of those year groups, so a primary school sees only the Years 1–6 line. Kindy, Pre-Primary and Years 11–12 have no line. The figures are `STATE_AVERAGES` in `src/widgets/trend.js`; update them when new figures come out.
 - The chip below the title shows the year groups or the Custom Groups. Click the chip to change the selection.
 - The widget refreshes every hour. Click the refresh button to refresh it immediately.
@@ -305,13 +309,12 @@ This feature adds to the Compass task list on the homepage.
 
 Use ` | ` because many task names already use " - " as normal punctuation. To add or change sub-tasks, edit the task name in Compass.
 
-- **Due dates:** the row of a task with a due date changes colour as the date comes near:
-  - red: the due date has passed;
+- **Due dates:** the row of a task with a due date changes colour as the date comes near (an overdue task keeps Compass's own overdue colour):
   - orange: the task is due today;
   - yellow: the task is due in the next 2 school days (Monday to Friday, so on a Thursday a task due on Monday is yellow).
 
   A task that is ticked done, or that has no due date, keeps the normal colour. Put the pointer on the due date to see, for example, "Overdue by 2 days" or "Due Mon 19 Oct".
-  The colours update every minute, so a task turns orange or red at midnight without a page reload.
+  The colours update every minute, so a task turns orange at midnight without a page reload.
 
 ### Toolbar panel
 

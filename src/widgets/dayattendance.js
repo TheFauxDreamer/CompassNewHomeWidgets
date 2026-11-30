@@ -16,6 +16,7 @@ globalThis.CompassDayAttendanceUI = (() => {
   // filter never repaints the others. Year groups past the eighth are not drawn (the legend says so).
   const YEAR_COLOURS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"];
   const TOTAL_COLOUR = "#203249";
+  const NOT_COUNTED = "#dadce0"; // the enrolled students who aren't counted (the "enrolled" percentage base)
 
   const CSS_EXTRA = `
     .yrow { align-items: center; justify-content: space-between; gap: 8px; }
@@ -150,6 +151,7 @@ globalThis.CompassDayAttendanceUI = (() => {
     const SPLIT_KEY = "dayOnsiteSplit";     // "total" | "years": the On site view's lines
     const SCALE_KEY = "dayOnsiteScale";     // "full" (0–100%) | "fit": the On site view's % axis
     let view = "periods", years = null, split = "total", scale = "full";
+    let base = "counted"; // what the percentages are of (A.BASE_KEY, set in the Attendance chart's (i) panel)
     const save = (key, value) => { try { chrome.storage.local.set({ [key]: value }); } catch (_) {} };
 
     // --- filter (the same as the other widgets, with its own selection) ----------------------
@@ -381,6 +383,10 @@ globalThis.CompassDayAttendanceUI = (() => {
       };
 
       let summary, summaryNote = "";
+      // Enrolled: every active student in the filter. By period, the rolls have only the
+      // students with a class, so the roster gives the rest.
+      const roster = day.roster ? filtered(day.roster) || [] : students;
+      const enrolled = roster.length;
       if (view === "periods") {
         drawGrid();
         // One stacked column for each period, across its start–finish time; 2px gaps.
@@ -391,21 +397,28 @@ globalThis.CompassDayAttendanceUI = (() => {
               "stroke-dasharray": "3 3" }, `${p.name} · starts ${fmtTime(p.start)}`));
           } else {
             const c = countsFor(students, i);
+            const d = A.baseOf(base, enrolled, c.total); // what the % is of
             let acc = 0;
             for (const k of CATS) {
               const n = c[k.key];
               if (!n || !c.total) continue;
-              const y1 = y(acc / c.total), y2 = y((acc + n) / c.total);
-              const tip = `${p.name} · ${k.label} ${n} (${pct(n, c.total)}%) of ${c.total}`;
+              const y1 = y(acc / d), y2 = y((acc + n) / d);
+              const tip = `${p.name} · ${k.label} ${n} (${pct(n, d)}%) of ${d}`;
               const seg = svgEl("rect", { x: x0, y: y2, width: bw, height: Math.max(0, y1 - y2 - 2), rx: 3, fill: k.color }, tip);
               svg.append(seg);
               if (k.hatch) svg.append(svgEl("rect", { x: x0, y: y2, width: bw, height: Math.max(0, y1 - y2 - 2), rx: 3, fill: "url(#dhatch)", "pointer-events": "none" }));
               acc += n;
             }
+            // Of all enrolled students: the ones who aren't counted, in grey at the top.
+            if (d > c.total) {
+              const y1 = y(c.total / d), y2 = y(1);
+              svg.append(svgEl("rect", { x: x0, y: y2, width: bw, height: Math.max(0, y1 - y2 - 2), rx: 3, fill: NOT_COUNTED },
+                `${p.name} · Not counted ${d - c.total} (${pct(d - c.total, d)}%) of ${d}\n${A.enrolmentNote(A.enrolment(enrolled, c))}`));
+            }
             // "% present", inside the bottom (Present) segment when it has room.
-            if (c.total && bw > 26 && y(0) - y(c.present / c.total) > 16) {
+            if (c.total && bw > 26 && y(0) - y(c.present / d) > 16) {
               const t = svgEl("text", { x: x0 + bw / 2, y: y(0) - 6, "text-anchor": "middle", class: "bubble" });
-              t.textContent = `${pct(c.present, c.total)}%`;
+              t.textContent = `${pct(c.present, d)}%`;
               svg.append(t);
             }
           }
@@ -416,9 +429,10 @@ globalThis.CompassDayAttendanceUI = (() => {
         if (latest >= 0) {
           const c = countsFor(students, latest);
           for (const k of CATS) legendItem(k.color, k.label, c[k.key], { hatch: k.hatch });
-          const enrolled = (day.roster ? filtered(day.roster) || [] : students).length;
+          const d = A.baseOf(base, enrolled, c.total);
+          if (d > c.total) legendItem(NOT_COUNTED, "Not counted", d - c.total);
           const enrol = A.enrolment(enrolled, c);
-          summary = [{ b: periods[latest].name }, enrolled > c.total ? `${c.total} of ${enrolled} enrolled` : `${c.total} students`, `${pct(c.present, c.total)}% present`];
+          summary = [{ b: periods[latest].name }, enrolled > c.total ? `${c.total} of ${enrolled} enrolled` : `${c.total} students`, `${pct(c.present, d)}% present`];
           summaryNote = A.enrolmentNote(enrol);
         } else {
           for (const k of CATS) legendItem(k.color, k.label, null, { hatch: k.hatch });
@@ -426,8 +440,18 @@ globalThis.CompassDayAttendanceUI = (() => {
         }
       } else {
         // The on-site line, as a share of the students with a mark today.
-        const counted = students.filter((s) => s.statuses.some((x) => x && x.category !== "excluded" && x.category !== "unknown"));
-        const total = counted.length;
+        const countable = (x) => x && x.category !== "excluded" && x.category !== "unknown";
+        const counted = students.filter((s) => s.statuses.some(countable));
+        const total = A.baseOf(base, enrolled, counted.length); // what the % is of: counted or enrolled
+        // A student who isn't counted is put under a code that means "not expected" or an
+        // unknown code when they have one today, and under "no record" otherwise (enrolment()
+        // works that out).
+        const notCounted = students.filter((s) => !s.statuses.some(countable));
+        const enrol = A.enrolment(enrolled, {
+          total: counted.length,
+          excluded: notCounted.filter((s) => s.statuses.some((x) => x?.category === "excluded")).length,
+          unknown: notCounted.filter((s) => s.statuses.some((x) => x?.category === "unknown") && !s.statuses.some((x) => x?.category === "excluded")).length,
+        });
         const until = Math.min(now.getTime(), to);
         const pts = until >= from ? samples(onSiteChanges(counted, periods, moves), from, until) : [];
         for (const t of hourTicks(from, to)) {
@@ -444,7 +468,7 @@ globalThis.CompassDayAttendanceUI = (() => {
             const slot = school.indexOf(yr);
             if (slot < 0 || slot >= YEAR_COLOURS.length) { notDrawn.push(yr); continue; }
             const ys = A.filterByYears(counted, [yr]);
-            byYear.push({ year: yr, colour: YEAR_COLOURS[slot], total: ys.length, pts: samples(onSiteChanges(ys, periods, moves), from, until) });
+            byYear.push({ year: yr, colour: YEAR_COLOURS[slot], total: A.baseOf(base, A.filterByYears(roster, [yr]).length, ys.length), pts: samples(onSiteChanges(ys, periods, moves), from, until) });
           }
         }
         // Fit: from a round number below the lowest point of any line to 100%, as in Attendance Trend.
@@ -513,7 +537,10 @@ globalThis.CompassDayAttendanceUI = (() => {
         if (movesError) legendItem(null, "Arrivals & departures didn't load");
         // The full legend on hover, in case some year groups don't fit.
         legend.title = [...legend.querySelectorAll(".item")].map((i) => [...i.childNodes].map((n) => n.textContent).filter(Boolean).join(" ")).join(" · ");
-        summary = pts.length ? [{ b: String(nowCount), after: ` of ${total} on site now` }, `${pct(nowCount, total)}%`] : [`School starts at ${fmtTime(periods[0].start)}`];
+        summary = pts.length
+          ? [{ b: String(nowCount), after: ` of ${total} on site now` }, `${pct(nowCount, total)}%`, ...(enrolled > total ? [`${enrolled} enrolled`] : [])] // only with the "counted" base
+          : [`School starts at ${fmtTime(periods[0].start)}`];
+        if (pts.length) summaryNote = A.enrolmentNote(enrol);
       }
 
       // Playhead: the current time.
@@ -607,7 +634,8 @@ globalThis.CompassDayAttendanceUI = (() => {
     }
 
     try {
-      chrome.storage.local.get([VIEW_KEY, YEARS_KEY, SPLIT_KEY, SCALE_KEY], (r) => {
+      chrome.storage.local.get([VIEW_KEY, YEARS_KEY, SPLIT_KEY, SCALE_KEY, A.BASE_KEY], (r) => {
+        base = A.percentBase(r?.[A.BASE_KEY]);
         split = r?.[SPLIT_KEY] === "years" ? "years" : "total";
         scale = r?.[SCALE_KEY] === "fit" ? "fit" : "full";
         view = r?.[VIEW_KEY] === "onsite" ? "onsite" : "periods";
@@ -623,6 +651,7 @@ globalThis.CompassDayAttendanceUI = (() => {
         if (VIEW_KEY in changes && changes[VIEW_KEY].newValue !== view) setView(changes[VIEW_KEY].newValue, false);
         if (SPLIT_KEY in changes && changes[SPLIT_KEY].newValue !== split) setSplit(changes[SPLIT_KEY].newValue, false);
         if (SCALE_KEY in changes && changes[SCALE_KEY].newValue !== scale) setScale(changes[SCALE_KEY].newValue, false);
+        if (A.BASE_KEY in changes && A.percentBase(changes[A.BASE_KEY].newValue) !== base) { base = A.percentBase(changes[A.BASE_KEY].newValue); draw(); }
         if (YEARS_KEY in changes && !same(changes[YEARS_KEY].newValue, years)) setYears(changes[YEARS_KEY].newValue ?? null, false);
       };
       chrome.storage.onChanged.addListener(onChanged);

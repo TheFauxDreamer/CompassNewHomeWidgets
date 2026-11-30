@@ -80,6 +80,7 @@ globalThis.CompassTrendUI = (() => {
     globalThis.CompassNames.attach(root);
 
     const YEARS_KEY = "trendYearGroups"; // array of year names; null = all; or a group selection (groups.js)
+    let base = "counted"; // what the percentages are of (A.BASE_KEY, set in the Attendance chart's (i) panel)
     let data = null, years = null, error = "", busy = false, lastLoaded = 0, lastUpdated = null;
 
     // --- filter (the same as the other widgets, with its own selection) ----------------------
@@ -132,23 +133,29 @@ globalThis.CompassTrendUI = (() => {
       const students = filtered();
       if (students === null) { $("summary").textContent = `Loading ${G.label(years)}…`; skeleton(); return; }
       if (Array.isArray(years) && !years.length) { $("summary").textContent = "No year groups selected"; message("Select year groups with the chip above."); return; }
+      // Enrolled: every active student in the filter. The % is of the counted students (the
+      // default, so kindy on their days off don't pull it down) or of the enrolled ones (A.BASE_KEY).
+      const enrolled = students.length;
       const points = data.sessions.map(({ date, half }) => {
         const t = A.tally(students, date, half);
-        return { date, half, present: t.counts.present, total: t.total, value: t.total ? t.counts.present / t.total : null };
+        const d = A.baseOf(base, enrolled, t.total);
+        return { date, half, present: t.counts.present, total: t.total, base: d, counts: t.counts, value: t.total ? t.counts.present / d : null };
       }).filter((p) => p.value != null);
+      const counts = (p) => (enrolled > p.total ? `${p.total} of ${enrolled} enrolled` : `${p.total} students`);
       if (!points.length) { $("summary").textContent = "No marked roll sessions"; message("No marked roll sessions this week or last week."); return; }
 
       // Summary: the latest session, and the change from the session before.
       const last = points[points.length - 1], before = points[points.length - 2];
       const s = $("summary");
       s.textContent = "";
-      s.append(el("b", null, `${fmtDay(last.date)} ${last.half.toUpperCase()}`), ` · ${pct(last.present, last.total)}% present`);
+      s.append(el("b", null, `${fmtDay(last.date)} ${last.half.toUpperCase()}`), ` · ${counts(last)} · ${pct(last.present, last.base)}% present`);
       if (before) {
-        const diff = pct(last.present, last.total) - pct(before.present, before.total);
+        const diff = pct(last.present, last.base) - pct(before.present, before.base);
         s.append(" · ", diff ? el("span", diff > 0 ? "up" : "down", `${diff > 0 ? "▲" : "▼"}${Math.abs(diff)} pts`) : "no change",
           ` from ${before.date === last.date ? before.half.toUpperCase() : `${fmtDay(before.date)} ${before.half.toUpperCase()}`}`);
       }
-      s.title = s.textContent;
+      const gap = A.enrolmentNote(A.enrolment(enrolled, { ...last.counts, total: last.total }));
+      s.title = s.textContent + (gap ? `\n${gap}` : "");
 
       // Geometry: sessions evenly spaced; the % axis from a round number below the lowest point
       // (or state average) to 100%.
@@ -162,7 +169,7 @@ globalThis.CompassTrendUI = (() => {
       const step = points.length > 1 ? (W - m.l - m.r) / (points.length - 1) : 0;
       const x = (i) => (points.length > 1 ? m.l + i * step : (W + m.l - m.r) / 2);
       const y = (v) => m.t + (1 - (v - low) / (1 - low)) * (H - m.t - m.b);
-      const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Present: ${points.map((p) => `${fmtDay(p.date)} ${p.half.toUpperCase()} ${pct(p.present, p.total)}%`).join(", ")}` +
+      const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Present: ${points.map((p) => `${fmtDay(p.date)} ${p.half.toUpperCase()} ${pct(p.present, p.base)}%`).join(", ")}` +
         averages.map((a) => `. State average, ${a.label}: ${(a.value * 100).toFixed(1)}%`).join("") });
       for (const v of [low, (low + 1) / 2, 1]) {
         svg.append(svgEl("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), class: "grid" }));
@@ -199,7 +206,8 @@ globalThis.CompassTrendUI = (() => {
         svg.append(svgEl("circle", { cx: x(i), cy: y(p.value), r: 4, fill: LINE, stroke: "#fff", "stroke-width": 2 }));
         const x0 = i ? (x(i - 1) + x(i)) / 2 : m.l, x1 = i < points.length - 1 ? (x(i) + x(i + 1)) / 2 : W - m.r;
         svg.append(svgEl("rect", { x: x0, y: m.t, width: Math.max(0, x1 - x0), height: H - m.t - m.b, class: "hit" },
-          `${fmtDay(p.date)} · ${p.half.toUpperCase()} · ${pct(p.present, p.total)}% present (${p.present} of ${p.total})`));
+          `${fmtDay(p.date)} · ${p.half.toUpperCase()} · ${pct(p.present, p.base)}% present (${p.present} of ${p.base})` +
+            (enrolled > p.total ? `\n${A.enrolmentNote(A.enrolment(enrolled, { ...p.counts, total: p.total }))}` : "")));
       });
       plot.append(svg);
     }
@@ -237,7 +245,8 @@ globalThis.CompassTrendUI = (() => {
     }
 
     try {
-      chrome.storage.local.get([YEARS_KEY], (r) => {
+      chrome.storage.local.get([YEARS_KEY, A.BASE_KEY], (r) => {
+        base = A.percentBase(r?.[A.BASE_KEY]);
         years = G.validSelection(r?.[YEARS_KEY] ?? null);
         showYears();
         refresh();
@@ -246,6 +255,10 @@ globalThis.CompassTrendUI = (() => {
         if (!host.isConnected && !host.parentNode) { chrome.storage.onChanged.removeListener(onChanged); return; }
         if (area === "local" && YEARS_KEY in changes && JSON.stringify(changes[YEARS_KEY].newValue ?? null) !== JSON.stringify(years)) {
           setYears(changes[YEARS_KEY].newValue ?? null, false);
+        }
+        if (area === "local" && A.BASE_KEY in changes && A.percentBase(changes[A.BASE_KEY].newValue) !== base) {
+          base = A.percentBase(changes[A.BASE_KEY].newValue);
+          draw();
         }
       };
       chrome.storage.onChanged.addListener(onChanged);

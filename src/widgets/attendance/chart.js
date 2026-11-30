@@ -45,7 +45,7 @@ globalThis.CompassAttendanceUI = (() => {
   const { CSS, ICONS } = globalThis.CompassTheme;
 
   function mountSnapshot(host, { mode = "panel", onClose, preview = false } = {}) {
-    const { load, tally, yearLevels, filterByYears, filterByUsers, enrolment, enrolmentNote, CATEGORIES, SESSION_KEY, EARLY_KEY } = globalThis.CompassAttendance;
+    const { load, tally, yearLevels, filterByYears, filterByUsers, enrolment, enrolmentNote, CATEGORIES, SESSION_KEY, EARLY_KEY, BASE_KEY, percentBase } = globalThis.CompassAttendance;
     const G = globalThis.CompassGroups;
     const root = host.shadowRoot || host.attachShadow({ mode: "open" });
     root.innerHTML = `
@@ -102,6 +102,21 @@ globalThis.CompassAttendanceUI = (() => {
       early.append(box, document.createTextNode(" Before the AM roll starts, show every expected student as Not marked. " +
         "Compass lists a roll only once it starts, so this opens each class's roll, and loads more slowly. Attendance Today uses this too."));
       infoPanel.append(early);
+      // What the percentages are of (BASE_KEY). Every attendance widget follows it.
+      const baseHead = document.createElement("h2");
+      baseHead.textContent = "Percentages";
+      infoPanel.append(baseHead);
+      for (const [b, text] of [
+        ["counted", "Of the counted students (the default). Students with no mark for the session, such as kindy on their days off, are left out."],
+        ["enrolled", "Of all enrolled students. The students who aren't counted show as a grey Not counted slice. Attendance Today and Attendance Trend use this too."],
+      ]) {
+        const label = document.createElement("label");
+        label.className = "mode";
+        const radio = Object.assign(document.createElement("input"), { type: "radio", name: "base", checked: base === b });
+        radio.onchange = () => setBase(b, true);
+        label.append(radio, document.createTextNode(" " + text));
+        infoPanel.append(label);
+      }
       const intro = document.createElement("p");
       intro.className = "intro";
       intro.textContent = schoolCodes
@@ -165,6 +180,7 @@ globalThis.CompassAttendanceUI = (() => {
     let data = null;       // { date, half, students } from Compass; half "period" also has periodName and rolls
     let sessionMode = "halfday";  // "halfday" | "period" (SESSION_KEY)
     let earlyRolls = false;       // EARLY_KEY
+    let base = "counted";         // "counted" | "enrolled" (BASE_KEY)
     let allYears = [];
     let selected = null;   // array of year names; null = all year groups; or a group selection (groups.js)
     let view = "groups";   // "groups" | "codes"
@@ -191,6 +207,9 @@ globalThis.CompassAttendanceUI = (() => {
         }
         if (area === "local" && EARLY_KEY in changes && !!changes[EARLY_KEY].newValue !== earlyRolls) {
           setEarly(!!changes[EARLY_KEY].newValue, false);
+        }
+        if (area === "local" && BASE_KEY in changes && percentBase(changes[BASE_KEY].newValue) !== base) {
+          setBase(changes[BASE_KEY].newValue, false);
         }
         if (area === "local" && VIEW_KEY in changes) {
           const v = changes[VIEW_KEY].newValue || "groups";
@@ -311,6 +330,13 @@ globalThis.CompassAttendanceUI = (() => {
       if (!preview) refresh();
     }
 
+    function setBase(b, save) {
+      base = percentBase(b);
+      if (save) { try { chrome.storage.local.set({ [BASE_KEY]: base }); } catch (_) {} }
+      else if (!infoPanel.hidden) buildInfo(); // changed in the other copy (panel or homepage)
+      redraw();
+    }
+
     // The session, without the date (the date is in the status line at the bottom).
     function sessionLabel(date, half) {
       if (half === "period") return `${data.periodName} · ${data.rolls} class roll${data.rolls === 1 ? "" : "s"}`;
@@ -363,7 +389,10 @@ globalThis.CompassAttendanceUI = (() => {
     // loading/error placeholder, so the card is the same size in every state.
     // lines: [session, counts], shown as one line ("PM roll · 475 students"). The full text
     // shows on hover. An error is one message on the same line.
-    function drawChart(lines, res, { isError = false, spinning = false } = {}) {
+    // enrolled: with the "enrolled" percentage base, the enrolled students in the filter. Then
+    // the students who aren't counted get a grey slice, and the percentages are of all of them.
+    // gap: the hover text for that slice.
+    function drawChart(lines, res, { isError = false, spinning = false, enrolled = null, gap = "" } = {}) {
       body.textContent = "";
       const row = document.createElement("div");
       row.className = "subrow";
@@ -378,8 +407,12 @@ globalThis.CompassAttendanceUI = (() => {
       row.append(sub, viewToggle());
       body.appendChild(row);
 
-      const total = res ? res.total : 0;
+      let total = res ? res.total : 0;
       const slices = buildSlices(res);
+      if (res && enrolled > total) {
+        slices.push({ label: "Not counted", value: enrolled - total, color: "#dadce0", title: gap || "Enrolled students who aren't counted" });
+        total = enrolled;
+      }
       const chart = document.createElement("div");
       chart.className = "chart";
       chart.appendChild(pieSvg(slices, total, 170, spinning)); // grey circle when there's nothing to show
@@ -462,14 +495,16 @@ globalThis.CompassAttendanceUI = (() => {
       // Enrolled: every active student in the filter. By period, the rolls have only the
       // students with a class, so the roster gives the rest.
       const enrol = none ? null : enrolment((pick(data.roster || data.students) || []).length, res.counts && { ...res.counts, total: res.total });
+      const gap = enrol ? enrolmentNote(enrol) : "";
       drawChart([
         sessionLabel(data.date, data.half),
         none ? "No year groups selected" : enrol.enrolled > res.total ? `${res.total} of ${enrol.enrolled} enrolled` : `${res.total} students`,
-      ], res);
-      const gap = enrol ? enrolmentNote(enrol) : "";
+      ], res, { enrolled: base === "enrolled" && enrol ? enrol.enrolled : null, gap });
       if (gap) {
         const line = root.querySelector(".subrow .sub .line");
-        line.title += `\n${gap} The chart shows the counted students. See (i) for the codes.`;
+        line.title += `\n${gap} ` + (base === "enrolled"
+          ? "The percentages are of all enrolled students. See (i) to change this, or for the codes."
+          : "The chart shows the counted students. See (i) to show the percentages of all enrolled students, or for the codes.");
       }
 
       const notes = [];
@@ -535,9 +570,9 @@ globalThis.CompassAttendanceUI = (() => {
     }
 
     try {
-      chrome.storage.local.get(VIEW_KEY, (r) => {
-        const v = r?.[VIEW_KEY] || "groups";
-        if (v !== view) { view = v; redraw(); }
+      chrome.storage.local.get([VIEW_KEY, BASE_KEY], (r) => {
+        const v = r?.[VIEW_KEY] || "groups", b = percentBase(r?.[BASE_KEY]);
+        if (v !== view || b !== base) { view = v; base = b; redraw(); }
       });
     } catch (_) {}
     if (preview) { renderSkeleton("Preview – the live chart shows on the homepage"); return { refresh }; }

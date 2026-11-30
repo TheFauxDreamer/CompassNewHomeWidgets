@@ -248,6 +248,15 @@ globalThis.CompassAttendance = (() => {
     return { enrolled, counted: counts.total, notExpected, unmapped, noRecord: Math.max(0, enrolled - counts.total - notExpected - unmapped) };
   }
 
+  // What the percentages are of (a setting in the Attendance chart's (i) panel, for every
+  // attendance widget): "counted" (the default: the students with a mark, so kindy on their
+  // days off don't pull the % down) or "enrolled" (every active student in the filter).
+  const BASE_KEY = "attendancePercentBase";
+  const percentBase = (v) => (v === "enrolled" ? "enrolled" : "counted");
+  // The number to divide by: the counted students, or the enrolled ones (never fewer than the
+  // counted, in case a student is in a roll but not in the student list).
+  const baseOf = (base, enrolled, counted) => (base === "enrolled" ? Math.max(enrolled, counted) : counted);
+
   // The hover text that explains the gap, or "" when every enrolled student is counted.
   function enrolmentNote(e) {
     const parts = [];
@@ -1060,7 +1069,7 @@ globalThis.CompassAttendance = (() => {
     return codes.map((c) => ({ ...c, group: CATEGORY_BY_STATUS_ID[c.id] || null }));
   }
 
-  return { USER_IDS_QUERY, GRID_QUERY, EARLY_KEY, load, loadDay, loadInconsistencyRange, inconsistencies, loadMarkings, forgetMarkings, teacherText, offsiteSpans, explainedBy, summariseInconsistencies, INCONSISTENCY_PAGE, schoolCodeList, GROUP_BY_COLOUR, loadRoster, loadTrend, trendSessions, enrolment, enrolmentNote, summarise, tally, unmarkedStudents, instanceIds, SESSION_KEY, yearLevels, filterByYears, filterByUsers, CATEGORIES, CATEGORY_BY_STATUS_ID, STATUSES };
+  return { USER_IDS_QUERY, GRID_QUERY, EARLY_KEY, load, loadDay, loadInconsistencyRange, inconsistencies, loadMarkings, forgetMarkings, teacherText, offsiteSpans, explainedBy, summariseInconsistencies, INCONSISTENCY_PAGE, schoolCodeList, GROUP_BY_COLOUR, loadRoster, loadTrend, trendSessions, enrolment, enrolmentNote, BASE_KEY, percentBase, baseOf, summarise, tally, unmarkedStudents, instanceIds, SESSION_KEY, yearLevels, filterByYears, filterByUsers, CATEGORIES, CATEGORY_BY_STATUS_ID, STATUSES };
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.CompassAttendance;

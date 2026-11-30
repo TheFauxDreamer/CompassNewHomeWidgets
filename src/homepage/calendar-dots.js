@@ -3,7 +3,8 @@
 //
 // Events come from the same call the widget makes when you click a day
 // (Calendar.svc/GetCalendarEventsByUserWeb), but asked for the whole visible
-// term at once. The widget's cells only contain day numbers, so each cell's date
+// term at once, with the include… flags Compass's Calendar page sends so that
+// excursions and other Events (activityType 2) come back too. The widget's cells only contain day numbers, so each cell's date
 // is worked out from the "Term 3 - 2026" / "Jul - Sep" labels and then checked
 // against every day number in the grid before any dots are added. Hovering a day
 // shows a popout listing its events, each with its coloured dot. Today's events are
@@ -177,11 +178,23 @@
   }
 
   // --- events -----------------------------------------------------------------------
+  // The flags Compass's Calendar page (Organise > Calendar) adds. Without includeEvents,
+  // Events such as excursions and incursions may be left out.
+  const EVENTS_URL = "/Services/Calendar.svc/GetCalendarEventsByUserWeb?" + new URLSearchParams({
+    includeEvents: "true", includeExams: "true", includeCompassExams: "true",
+    includeClubs: "true", includeVolunteeringEvent: "true", ExcludeNonRelevantPd: "false",
+  });
+
+  // Events (excursions, incursions) have a long title that adds the location, the session
+  // name and staff codes ("Title - PLACE (session) - CODE"); their plain title reads better.
+  const eventTitle = (ev) =>
+    (ev.activityType === 2 && ev.title) || ev.longTitleWithoutTime || ev.title || "Event";
+
   function fetchEvents(userId, from, to) {
     const key = `${ymd(from)}|${ymd(to)}`;
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < CACHE_MINUTES * 60 * 1000) return hit.promise;
-    const promise = fetch("/Services/Calendar.svc/GetCalendarEventsByUserWeb", {
+    const promise = fetch(EVENTS_URL, {
       method: "POST",
       credentials: "include",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -205,7 +218,7 @@
       let finish = new Date(ev.finish);
       if (isNaN(finish) || finish < start) finish = start;
       const last = new Date(finish.getTime() - (finish > start ? 1 : 0)); // midnight finish = previous day
-      const title = ev.longTitleWithoutTime || ev.title || "Event";
+      const title = eventTitle(ev);
       const label = ev.allDay ? `All day: ${title}` : `${fmtTime(start)} ${title}`;
       for (let d = new Date(start.getFullYear(), start.getMonth(), start.getDate()), n = 0;
            d <= last && n < 62; d = addDays(d, 1), n++) {
@@ -251,6 +264,10 @@
   // The request Compass's Calendar page makes for its layer list. Returns
   // { d: [{ id, name, scheduleBgColor, showOnHomePage, isHidden, ... }] }.
   const CALENDARS_URL = "/Services/Calendar.svc/GetActivityLayers?sessionstate=readonly";
+  // The Calendar page's own list of calendars ({ d: [{ id, title, color, ... }] }). It
+  // names calendars GetActivityLayers can leave out, such as the "Events" calendar
+  // excursions are on.
+  const USER_CALENDARS_URL = "/Services/Calendar.svc/GetCalendarsByUser?ExcludeNonRelevantPd=false&sessionstate=readonly";
   const TYPE_NAMES = { 1: "Classes", 2: "Events", 10: "Learning tasks" };
   let layers = null;
   let layersLoaded = false;
@@ -287,6 +304,22 @@
       }
     } catch (e) {
       console.warn("[Calendar dots] Couldn't load calendar names; showing numbers instead.", e);
+    }
+    try {
+      const r = await fetch(USER_CALENDARS_URL, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ page: 1, start: 0, limit: 100 }),
+      });
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const list = (await r.json())?.d;
+      for (const c of Array.isArray(list) ? list : []) {
+        const name = String(c?.title ?? "").trim();
+        if (c?.id != null && name && !calendarNames.has(c.id)) calendarNames.set(c.id, name);
+      }
+    } catch (e) {
+      console.warn("[Calendar dots] Couldn't load the user's calendars.", e);
     }
   }
 

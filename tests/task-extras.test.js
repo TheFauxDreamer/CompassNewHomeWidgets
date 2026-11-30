@@ -43,3 +43,22 @@ test("dueText says how late or how soon", () => {
   assert.equal(dueText(new Date(2026, 9, 19), THU), "Due Mon 19 Oct");
   assert.equal(dueText(null, THU), "");
 });
+
+test("parseDue: the redesigned widget's text and aria-label, with no year", () => {
+  const NOW = new Date(2026, 10, 30, 9); // Monday 30 Nov 2026
+  assert.deepEqual(day(parseDue("Mon 2 Nov", NOW)), [2026, 11, 2, 0]);
+  assert.deepEqual(day(parseDue("2 Nov", NOW)), [2026, 11, 2, 0]);
+  assert.deepEqual(day(parseDue("5 Jan", NOW)), [2027, 1, 5, 0]);       // nearest: next year
+  assert.deepEqual(day(parseDue("Tue 5 Jan", NOW)), [2027, 1, 5, 0]);   // 5 Jan 2027 is a Tuesday
+  assert.deepEqual(day(parseDue("Mon 5 Jan", NOW)), [2026, 1, 5, 0]);   // 5 Jan 2026 is a Monday
+  assert.deepEqual(day(parseDue("Today", NOW)), [2026, 11, 30, 0]);
+  assert.deepEqual(day(parseDue("Tomorrow", NOW)), [2026, 12, 1, 0]);
+  assert.deepEqual(day(parseDue("Yesterday", NOW)), [2026, 11, 29, 0]);
+});
+
+test("dueLabelDate takes the date out of the due date's aria-label", () => {
+  const { dueLabelDate } = globalThis.CompassTaskExtras;
+  assert.equal(dueLabelDate("Due Overdue · Mon 2 Nov"), "Mon 2 Nov");
+  assert.equal(dueLabelDate("Due Fri 4 Dec"), "Fri 4 Dec");
+  assert.equal(dueLabelDate(null), "");
+});

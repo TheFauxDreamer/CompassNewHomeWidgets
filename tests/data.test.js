@@ -142,6 +142,15 @@ test("enrolment explains the students who aren't counted", () => {
   assert.equal(A.enrolmentNote(A.enrolment(1, { total: 1 })), "");
 });
 
+test("the percentage base is the counted students unless set to enrolled", () => {
+  assert.equal(A.percentBase(undefined), "counted");
+  assert.equal(A.percentBase("something else"), "counted");
+  assert.equal(A.percentBase("enrolled"), "enrolled");
+  assert.equal(A.baseOf("counted", 530, 475), 475);
+  assert.equal(A.baseOf("enrolled", 530, 475), 530);
+  assert.equal(A.baseOf("enrolled", 3, 4), 4); // never fewer than the counted students
+});
+
 test("trendSessions keeps marked past sessions, today's AM once marked, and today's PM past the threshold", () => {
   const now = new Date(2026, 9, 14, 13, 0); // Wednesday afternoon
   const students = Array.from({ length: 120 }, (_, i) => line(i, "Year 1", {
