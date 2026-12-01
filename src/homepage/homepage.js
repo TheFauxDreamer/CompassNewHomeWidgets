@@ -62,6 +62,13 @@
       mount: (host, preview) => globalThis.CompassUnmarkedUI.mount(host, { preview }),
     },
     {
+      id: "compass-absences-widget",
+      title: "Unexplained absences (extension)",
+      posKey: "absencesWidgetPosition",
+      after: "compass-unmarked-widget",
+      mount: (host, preview) => globalThis.CompassAbsencesUI.mount(host, { preview }),
+    },
+    {
       id: "compass-movements-widget",
       title: "Arrivals & departures (extension)",
       posKey: "movementsWidgetPosition",

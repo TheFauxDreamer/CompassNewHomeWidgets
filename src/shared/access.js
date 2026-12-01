@@ -103,6 +103,7 @@ globalThis.CompassAccess = (() => {
     "compass-day-attendance-widget": "attendance",
     "compass-trend-widget": "attendance",
     "compass-enrolment-widget": "attendance",
+    "compass-absences-widget": "attendance",
     "compass-unmarked-widget": "unmarked",
     "compass-movements-widget": "movements",
     "compass-suspensions-widget": "suspensions",

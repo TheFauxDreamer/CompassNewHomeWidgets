@@ -106,7 +106,28 @@ globalThis.CompassAttendance = (() => {
     catch (_) { throw new Error("Compass returned something that wasn't JSON. Your session may have expired."); }
   }
 
-  async function fetchStudentIds() {
+  // --- shared requests -----------------------------------------------------------
+  // Several widgets ask for the same student list, grid week and unmarked rolls when the
+  // homepage loads. A call made within SHARE_MS of the same call gets the same answer, so
+  // Compass gets one request. A failed call is forgotten, so the next try asks again.
+  // The window is short: a refresh a little later still gets new data.
+  const SHARE_MS = 20 * 1000;
+  const shared = new Map(); // key -> { at, promise }
+  function share(key, fn) {
+    const hit = shared.get(key);
+    if (hit && Date.now() - hit.at < SHARE_MS) return hit.promise;
+    const promise = Promise.resolve().then(fn).catch((e) => { if (shared.get(key)?.promise === promise) shared.delete(key); throw e; });
+    shared.set(key, { at: Date.now(), promise });
+    return promise;
+  }
+  // For the tests: forget every shared answer.
+  const _resetShared = () => shared.clear();
+
+  function fetchStudentIds() {
+    return share("ids", fetchStudentIdsNow);
+  }
+
+  async function fetchStudentIdsNow() {
     const json = await postJson(
       "/Services/PeopleManagement.svc/GetUserIdsBySearchApiQuery?sessionstate=readonly",
       { query: USER_IDS_QUERY },
@@ -120,7 +141,13 @@ globalThis.CompassAttendance = (() => {
   // other widgets show counts, so they keep GRID_QUERY without names.
   const GRID_QUERY_NAMES = GRID_QUERY.replace("      userId\n", "      userId\n      reportName\n      lastName\n");
 
-  async function fetchWeek(weekStart, userIds, query = GRID_QUERY) {
+  // Every caller passes the list from fetchStudentIds(), so the key doesn't need the IDs.
+  function fetchWeek(weekStart, userIds, query = GRID_QUERY) {
+    const kind = query === GRID_QUERY ? "plain" : query === GRID_QUERY_NAMES ? "names" : query;
+    return share(`week|${weekStart}|${kind}`, () => fetchWeekNow(weekStart, userIds, query));
+  }
+
+  async function fetchWeekNow(weekStart, userIds, query) {
     const json = await postJson("/graphql/", {
       operationName: "GetHalfDaySummaryGridLinesByWeekStart",
       variables: { weekStart, gridGroupId: "", gridGroupType: "UNIFIEDGROUP", unifiedUserIds: userIds },
@@ -424,7 +451,21 @@ globalThis.CompassAttendance = (() => {
   // unmarked rolls that have started (or, before school with EARLY_KEY, the first rolls); opened: the ones Compass gave; failed: requests that
   // failed. The counts show in the chart, so a problem here is visible.
   // onProgress({ done, total, label }) runs as the rolls load.
-  async function unmarkedStudents(now = new Date(), onProgress = null) {
+  // Shared between the widgets (see share()); each caller's onProgress gets the progress.
+  // The callers only read the Sets, so one result serves them all.
+  const unmarkedListeners = new Map(); // date -> Set(onProgress)
+  function unmarkedStudents(now = new Date(), onProgress = null) {
+    const date = fmt(now);
+    if (!unmarkedListeners.has(date)) unmarkedListeners.set(date, new Set());
+    const listeners = unmarkedListeners.get(date);
+    if (onProgress) listeners.add(onProgress);
+    const run = share(`unmarked|${date}`, () => unmarkedStudentsNow(now, (p) => { for (const fn of listeners) fn(p); }));
+    // A caller stops getting progress when the run ends.
+    if (onProgress) run.finally(() => listeners.delete(onProgress)).catch(() => {});
+    return run;
+  }
+
+  async function unmarkedStudentsNow(now, onProgress) {
     const rolls = await fetchUnmarkedRolls(now);
     const result = { am: new Set(), pm: new Set(), rolls: rolls.length, opened: 0, failed: 0 };
     const step = (done, total) => onProgress?.({ done, total, label: "unmarked rolls" });
@@ -553,7 +594,11 @@ globalThis.CompassAttendance = (() => {
 
   // mode: "halfday" (AM/PM, the default) or "period".
   // onProgress({ done, total, label }) runs while class rolls load.
+  // On a day with no school in the Compass calendar (a weekend, a holiday or a student free
+  // day), gives { noSchool: { note } } with the day's name, and asks for nothing else.
   async function load(now = new Date(), { mode = "halfday", onProgress = null } = {}) {
+    const noSchool = await noSchoolToday(now);
+    if (noSchool) return { noSchool, date: fmt(now) };
     fetchCodes().catch(() => {}); // the names only; the chart works without them
     const ids = await fetchStudentIds();
     const thisMonday = mondayOf(now);
@@ -1062,6 +1107,74 @@ globalThis.CompassAttendance = (() => {
     }));
   }
 
+  // { note } when the Compass calendar has no school on the day of `now` (note: the day's name,
+  // for example "Parent Teacher Day", or ""), else null. The same check as Attendance Today
+  // (periods.js, cached for the page). If the period structure can't be read, gives null, so
+  // the widgets use the attendance grid as before.
+  async function noSchoolToday(now) {
+    try {
+      const periods = await globalThis.CompassPeriods?.compass(now);
+      return periods && !periods.length ? { note: periods.note || "" } : null;
+    } catch (_) { return null; }
+  }
+
+  // --- unexplained absences (the "Unexplained absences" widget) --------------------------
+  // The students with an unapproved code (Unexplained, Absent All Day, Truant, …) in one
+  // session: [{ userId, name, lastName, yearLevelString, code, statusName }]. notMarked: a Set
+  // of user IDs in rolls that aren't marked yet; they count as Not marked, as in the chart, so
+  // they aren't listed (marking the roll is the teacher's job, not the family's).
+  function absenceRows(lines, date, half, notMarked = null) {
+    const rows = [];
+    for (const l of lines) {
+      if (l.isActive === false || notMarked?.has(Number(l.userId))) continue;
+      const day = (l.days || []).find((d) => d.date === date);
+      if (!day) continue;
+      const s = halfOf(day, half);
+      if (s.category !== "unapproved") continue;
+      rows.push({ userId: Number(l.userId), name: String(l.reportName || "").trim(), lastName: String(l.lastName || "").trim(),
+        yearLevelString: yearOf(l), code: String(s.code ?? ""), statusName: String(s.name || "").trim() });
+    }
+    return rows;
+  }
+
+  // The rows in year groups (school order, Kindy first), each sorted by surname, then by name:
+  // [{ year, rows }].
+  function groupAbsences(rows) {
+    const byYear = new Map();
+    for (const r of rows) {
+      if (!byYear.has(r.yearLevelString)) byYear.set(r.yearLevelString, []);
+      byYear.get(r.yearLevelString).push(r);
+    }
+    const byName = (a, b) => a.lastName.localeCompare(b.lastName) || a.name.localeCompare(b.name) || a.userId - b.userId;
+    return globalThis.CompassYears.sort(byYear.keys()).map((year) => ({ year, rows: byYear.get(year).sort(byName) }));
+  }
+
+  // Today's unexplained absences, in today's AM session, or the PM session once more than
+  // PM_SWITCH_THRESHOLD students have a PM mark (as in the Attendance chart). Only today: on a
+  // day with no school, or before any roll is marked, the list is empty (never an earlier day).
+  // waiting: the students in rolls that aren't marked yet ([{ userId, yearLevelString }]), so the
+  // widget can say how many aren't listed. Uses the names grid, so it is the only attendance
+  // widget with names.
+  // noSchool: { note } on a day with no school in the Compass calendar (for example a student
+  // free day, named in `note`); then nothing else is asked. If the period structure can't be
+  // read, the grid decides as usual.
+  async function loadAbsences(now = new Date()) {
+    const today = fmt(now);
+    const noSchool = await noSchoolToday(now);
+    if (noSchool) return { date: today, half: "am", rows: [], years: [], waiting: [], unmarkedError: "", noSchool, now };
+    const ids = await fetchStudentIds();
+    const students = (await fetchWeek(fmt(mondayOf(now)), ids, GRID_QUERY_NAMES)).filter((l) => l.isActive !== false);
+    let unmarked = null, unmarkedError = "";
+    try { unmarked = await unmarkedStudents(now); } catch (e) { unmarkedError = e.message || String(e); }
+    const shown = summarise(students, now);
+    const half = shown?.date === today ? shown.half : unmarked?.pm.size && !unmarked.am.size ? "pm" : "am";
+    const notMarked = unmarked?.[half] || null;
+    const waiting = notMarked ? students.filter((l) => notMarked.has(Number(l.userId)))
+      .map((l) => ({ userId: Number(l.userId), yearLevelString: yearOf(l) })) : [];
+    return { date: today, half, rows: absenceRows(students, today, half, notMarked),
+      years: yearLevels(students), waiting, unmarkedError, now };
+  }
+
   // The school's codes ([{ id, code, name, group, auto }]) for the (i) panel. group is the
   // group in STATUSES, or null for a code that STATUSES doesn't list.
   async function schoolCodeList() {
@@ -1069,7 +1182,7 @@ globalThis.CompassAttendance = (() => {
     return codes.map((c) => ({ ...c, group: CATEGORY_BY_STATUS_ID[c.id] || null }));
   }
 
-  return { USER_IDS_QUERY, GRID_QUERY, EARLY_KEY, load, loadDay, loadInconsistencyRange, inconsistencies, loadMarkings, forgetMarkings, teacherText, offsiteSpans, explainedBy, summariseInconsistencies, INCONSISTENCY_PAGE, schoolCodeList, GROUP_BY_COLOUR, loadRoster, loadTrend, trendSessions, enrolment, enrolmentNote, BASE_KEY, percentBase, baseOf, summarise, tally, unmarkedStudents, instanceIds, SESSION_KEY, yearLevels, filterByYears, filterByUsers, CATEGORIES, CATEGORY_BY_STATUS_ID, STATUSES };
+  return { USER_IDS_QUERY, GRID_QUERY, EARLY_KEY, load, loadDay, loadInconsistencyRange, inconsistencies, loadMarkings, forgetMarkings, teacherText, offsiteSpans, explainedBy, summariseInconsistencies, INCONSISTENCY_PAGE, schoolCodeList, GROUP_BY_COLOUR, loadRoster, loadTrend, trendSessions, enrolment, enrolmentNote, BASE_KEY, percentBase, baseOf, summarise, tally, unmarkedStudents, instanceIds, SESSION_KEY, yearLevels, filterByYears, filterByUsers, CATEGORIES, CATEGORY_BY_STATUS_ID, STATUSES, absenceRows, groupAbsences, loadAbsences, UNASSIGNED, _resetShared };
 })();
 
 if (typeof module !== "undefined") module.exports = globalThis.CompassAttendance;

@@ -162,7 +162,7 @@ globalThis.CompassWeather = (() => {
     };
   }
 
-  return { load, PERTH, REFRESH_MINUTES };
+  return { load, nearest, pickStation, PERTH, REFRESH_MINUTES };
 })();
 
 globalThis.CompassWeatherUI = (() => {

@@ -249,3 +249,13 @@ test("load keeps the last marked session before school when the setting is off",
   const r = await loadBeforeSchool(false);
   assert.equal(r.date, "2026/10/12");
 });
+
+test("load on a day with no school gives the day's name and asks Compass for no attendance", async (t) => {
+  const P = globalThis.CompassPeriods;
+  const real = P.compass;
+  P.compass = async () => Object.assign([], { note: "Parent Teacher Day" });
+  t.after(() => { P.compass = real; });
+  const calls = mockFetch({});
+  assert.deepEqual(await A.load(new Date(2026, 9, 15, 10, 0)), { noSchool: { note: "Parent Teacher Day" }, date: "2026/10/15" });
+  assert.equal(calls.length, 0);
+});

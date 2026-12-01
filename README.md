@@ -28,7 +28,8 @@ This widget shows a pie chart of the attendance for the most recent roll session
 The widget selects the session automatically:
 
 - On a school day, the widget shows the AM roll. When more than 100 students have a PM code, the widget shows the PM roll.
-- On other days, the widget shows the most recent session that has marked students.
+- On a day with no school in the Compass calendar (a weekend, a holiday or a student free day), the widget shows no chart. It says so, with the day's name when Compass has one, for example "Parent Teacher Day · no attendance today".
+- On a school day before any roll is marked, the widget shows the most recent session that has marked students (for example on Monday morning, before the AM roll).
 
 For today's session, the widget also checks the unmarked rolls that have started. The students in those rolls count as **Not marked**, even when the Compass half-day grid already shows a code for them, or has no record for them yet.
 Before a roll is marked, Compass's half-day grid has a record only for the students with an attendance note. Because of the rolls, the widget shows every expected student once the roll starts: the students with a note show with their code, and the other students show as **Not marked**.
@@ -148,6 +149,19 @@ This widget shows today's rolls that are not marked.
   Compass adds each teacher's unmarked rolls of today to the email, so a teacher can also see rolls that the year-group filter hides.
 - The chip below the title shows the year groups in the list. Click the chip to change the year groups.
 - The widget refreshes every 15 minutes. Click the refresh button to refresh it immediately.
+
+### Unexplained absences
+
+This widget lists the students with an unapproved absence code, so the office can contact the families.
+
+- The list shows today only: the AM roll, or the PM roll once more than 100 students have a PM code (as in the Attendance widget). It never shows an earlier day. On a day with no school in the Compass calendar (for example a student free day), the widget says so, with the day's name. Before any roll is marked, the list is empty.
+- The students are in year groups (Kindy first), then by surname. Each row shows the student, the code name and the code (for example "Unexplained Absence U"). Click the name to open the student's profile in a new tab.
+- The codes are the ones in the **Unapproved absence** group of the Attendance widget (for example U, W, P, K, X and T), and codes that Compass shows in red.
+- Students in a roll that is not marked yet are not listed: marking the roll is the teacher's job. The footer shows how many there are, for example "12 in unmarked rolls (not listed)". The Unmarked Rolls widget shows those rolls.
+- The chip below the title shows the year groups or the Custom Groups. Click the chip to change the selection.
+- The widget refreshes every 15 minutes. Click the refresh button to refresh it immediately.
+
+The data comes from the same Compass attendance grid as the Attendance widget, with the student names.
 
 ### Arrivals & Departures
 
@@ -324,7 +338,7 @@ Click **Period inconsistencies** at the bottom of the panel to open the Period i
 
 ## Year-group filter
 
-The Attendance, Unmarked Rolls, Arrivals & Departures, Suspended on site and Recent Chronicle widgets use the same year-group filter:
+The Attendance, Unexplained absences, Unmarked Rolls, Arrivals & Departures, Suspended on site and Recent Chronicle widgets use the same year-group filter:
 
 1. Click the chip below the widget title.
 2. Select the year groups. Select **All year groups** to show all year groups.
@@ -332,9 +346,9 @@ The Attendance, Unmarked Rolls, Arrivals & Departures, Suspended on site and Rec
 
 Each widget keeps its own selection. A change in one widget does not change the other widgets.
 
-### Custom groups (Attendance, Arrivals & Departures, Suspended on site and Recent Chronicle)
+### Custom groups (Attendance, Unexplained absences, Arrivals & Departures, Suspended on site and Recent Chronicle)
 
-The Attendance, Arrivals & Departures, Suspended on site and Recent Chronicle widgets can also filter by the student Custom Groups in Compass (People > Custom Groups):
+The Attendance, Unexplained absences, Arrivals & Departures, Suspended on site and Recent Chronicle widgets can also filter by the student Custom Groups in Compass (People > Custom Groups):
 
 1. Click the chip below the widget title.
 2. Click **Custom groups**, then select one or more groups. The widget shows the students who are in at least one of the groups. If there are many groups, type in the search box to find a group.

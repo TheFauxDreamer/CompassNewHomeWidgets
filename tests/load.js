@@ -45,7 +45,9 @@ function load(...files) {
 load("src/shared/years.js", "src/shared/names.js", "src/shared/groups.js", "src/shared/periods.js", "src/shared/theme.js");
 
 // Answers each Compass request with routes[<path part>](body) -> the JSON to send back.
+// Each mock is a new Compass, so the answers that data.js shares between widgets are forgotten.
 function mockFetch(routes) {
+  globalThis.CompassAttendance?._resetShared?.();
   const calls = [];
   globalThis.fetch = async (url, opt = {}) => {
     const body = opt.body ? JSON.parse(opt.body) : null;

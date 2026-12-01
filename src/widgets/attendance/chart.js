@@ -551,6 +551,7 @@ globalThis.CompassAttendanceUI = (() => {
         earlyRolls = !!savedSettings[EARLY_KEY];
         const [result, saved] = await Promise.all([load(new Date(), { mode: sessionMode, onProgress: showProgress }), loadSaved()]);
         if (!result) { data = null; renderSkeleton("No marked roll sessions found for this week or last week."); return; }
+        if (result.noSchool) { data = null; renderSkeleton(`${result.noSchool.note || "No school today"} · no attendance today`); return; }
         data = result;
         lastUpdated = new Date();
         refreshError = "";
